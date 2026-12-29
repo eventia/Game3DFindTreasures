@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 type TestGame = {
   player: { x: number; z: number; teleport(x: number, z: number): void };
@@ -22,6 +22,10 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
+/** 사람이 눈으로 확인할 캡처. 합격 여부와 관계없어 CI에서는 생략한다. */
+const capture = async (page: Page, info: TestInfo, name: string) => {
+  if (!process.env.CI) await page.screenshot({ path: info.outputPath(name) });
+};
 const start = (page: Page) => page.locator('#start-button').click();
 const position = (page: Page) => page.evaluate(() => ({ x: window.game.player.x, z: window.game.player.z }));
 const goTo = (page: Page, x: number, z: number) => page.evaluate(([a, b]) => window.game.player.teleport(a!, b!), [x, z]);
@@ -39,25 +43,25 @@ const drawnColors = (page: Page) =>
 test('국보 두 점을 찾아 돌려주면 시험판이 끝난다', async ({ page }, info) => {
   const touch = info.project.name === 'mobile';
   const use = () => (touch ? page.locator('#use-button').click() : page.keyboard.press('e'));
-  await page.screenshot({ path: info.outputPath('1-title.png') });
+  await capture(page, info, '1-title.png');
   await start(page);
   await expect(page.locator('#hud')).toBeVisible();
   await expect(page.locator('#distance')).toHaveText(/^\d+$/);
   await page.waitForTimeout(500);
-  await page.screenshot({ path: info.outputPath('2-explore.png') });
+  await capture(page, info, '2-explore.png');
 
   const spots = await page.evaluate(() => window.game.state.treasures.map((t) => t.position));
   for (const [i, spot] of spots.entries()) {
     await goTo(page, spot.x - 1.5, spot.z);
     await expect(page.locator('#prompt')).toHaveText(/국보 줍기/);
     await page.waitForTimeout(700);
-    await page.screenshot({ path: info.outputPath(`3-found-${i}.png`) });
+    await capture(page, info, `3-found-${i}.png`);
     await use();
     await expect(page.locator('#card')).toBeVisible();
     await expect(page.locator('#card-button')).toHaveText(`가방에 넣기 (${i + 1} / 3)`);
     await expect.poll(() => drawnColors(page), { message: '카드에 국보 모형이 그려져야 한다' }).toBeGreaterThan(20);
     await page.waitForTimeout(300);
-    await page.screenshot({ path: info.outputPath(`4-card-${i}.png`) });
+    await capture(page, info, `4-card-${i}.png`);
     await page.locator('#card-button').click();
     await expect(page.locator('#card')).toBeHidden();
   }
@@ -65,13 +69,13 @@ test('국보 두 점을 찾아 돌려주면 시험판이 끝난다', async ({ pa
   await expect(page.locator('#signal')).toHaveText('반환소까지');
   const toBooth = Math.hypot(spots[1]!.x - 1.5 + 112, spots[1]!.z + 244);
   await expect.poll(async () => Math.abs(Number(await page.locator('#distance').textContent()) - toBooth)).toBeLessThan(2);
-  await page.screenshot({ path: info.outputPath('5-go-back.png') });
+  await capture(page, info, '5-go-back.png');
   await goTo(page, -112, -241.5);
   await expect(page.locator('#distance')).toHaveText(/^[23]$/);
   await expect(page.locator('#prompt')).toHaveText(/돌려주기/);
   await use();
   await expect(page.locator('#count-returned')).toHaveText('1 / 2');
-  await page.screenshot({ path: info.outputPath('5-return.png') });
+  await capture(page, info, '5-return.png');
   await use();
   await expect(page.locator('#complete')).toBeVisible();
   await page.locator('#again-button').click();
@@ -94,7 +98,7 @@ test('직접 움직이면 거리 숫자가 바뀐다', async ({ page }, info) =>
     await touch('touchStart', [{ x: 150, y: 330, id: 1 }, { x: 550, y: 200, id: 2 }]);
     await touch('touchMove', [{ x: 150, y: 330, id: 1 }, { x: 590, y: 200, id: 2 }]);
     await page.waitForTimeout(1500);
-    await page.screenshot({ path: info.outputPath('walk.png') });
+    await capture(page, info, 'walk.png');
     await touch('touchEnd', []);
     expect(await page.evaluate(() => window.game.camera.yaw)).toBeLessThan(yaw - 0.05);
   } else {
@@ -145,9 +149,9 @@ test('fps 표시를 메뉴에서 켤 수 있고 노치에 가려지지 않는다
   if (info.project.name === 'mobile') await page.locator('#pause-button').click();
   else await page.evaluate(() => document.exitPointerLock());
   await page.locator('#show-perf').check();
-  await page.screenshot({ path: info.outputPath('pause.png') });
+  await capture(page, info, 'pause.png');
   await page.locator('#resume-button').click();
   await expect(page.locator('#perf')).toHaveText(/fps \d+/);
   if (info.project.name === 'mobile') expect((await page.locator('#perf').boundingBox())!.x).toBeGreaterThan(notch);
-  await page.screenshot({ path: info.outputPath('perf.png') });
+  await capture(page, info, 'perf.png');
 });
