@@ -217,6 +217,29 @@ test('지도에서 가 본 지하철역으로 이동한다', async ({ page }, in
   await expect(page.locator('[data-station=jamsil]')).toBeEnabled();
 });
 
+test('M 키로 일시정지와 도감에서도 지도를 열고, 한글 입력에서도 열린다', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', '키보드 검사');
+  const map = page.locator('#map');
+  // 타이틀에서 연 설정에서는 아직 지도를 볼 수 없다.
+  await page.locator('#settings-button').click();
+  await page.keyboard.press('m');
+  await expect(map).toBeHidden();
+  await page.locator('#resume-button').click();
+  await start(page);
+  await leaveWithMouse(page, info);
+  await expect(page.locator('#pause')).toBeVisible();
+  await page.keyboard.press('m');
+  await expect(map).toBeVisible();
+  await page.keyboard.press('b');
+  await expect(page.locator('#book')).toBeVisible();
+  await page.keyboard.press('m');
+  await expect(map).toBeVisible();
+  await page.keyboard.press('m');
+  await expect(map).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ㅡ', code: '' })));
+  await expect(map).toBeVisible();
+});
+
 test('직접 움직이면 거리 숫자가 바뀐다', async ({ page }, info) => {
   await start(page);
   await expect(page.locator('#distance')).toHaveText(/^\d+$/);

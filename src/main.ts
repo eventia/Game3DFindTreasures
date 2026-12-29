@@ -175,7 +175,7 @@ class Game {
   }
 
   private openBook(): void {
-    if (!this.screens.go('book')) return;
+    if (this.settingsFromTitle || !this.screens.go('book')) return;
     this.book.open(new Set([...this.state.bag, ...this.state.returned]), this.visited);
   }
 
@@ -234,7 +234,7 @@ class Game {
   }
 
   private openMap(): void {
-    if (!this.screens.go('map')) return;
+    if (this.settingsFromTitle || !this.screens.go('map')) return;
     const { x, z, yaw } = this.player;
     this.map.open({ x, z, yaw, visited: this.visited, stations: this.stations });
   }
@@ -279,11 +279,11 @@ class Game {
       } else if (action === 'hint' && screen === 'explore') {
         this.takeHint();
       } else if (action === 'map') {
-        if (screen === 'explore') this.openMap();
-        else if (screen === 'map') this.resume();
+        if (screen === 'map') this.resume();
+        else this.openMap();
       } else if (action === 'book') {
-        if (screen === 'explore' || screen === 'map') this.openBook();
-        else if (screen === 'book') this.resume();
+        if (screen === 'book') this.resume();
+        else if (screen !== 'card') this.openBook();
       } else if (action === 'pause') {
         if (screen === 'explore') this.screens.go('pause');
         else if (screen === 'card') this.closeCard();

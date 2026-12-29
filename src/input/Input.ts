@@ -3,6 +3,14 @@ import type { MoveInput } from '../player/Player';
 export type Action = 'interact' | 'signal' | 'hint' | 'map' | 'book' | 'pause';
 
 const KEYS: Record<string, Action> = { KeyE: 'interact', KeyQ: 'signal', KeyH: 'hint', KeyM: 'map', KeyB: 'book', Escape: 'pause' };
+/** 한글 입력기나 원격 접속에서는 자판 위치(code) 없이 글자만 올 때가 있다. 그때 글자로 자판을 찾는다. */
+const LETTERS: Record<string, string> = {
+  w: 'KeyW', ㅈ: 'KeyW', ㅉ: 'KeyW', a: 'KeyA', ㅁ: 'KeyA', s: 'KeyS', ㄴ: 'KeyS', d: 'KeyD', ㅇ: 'KeyD',
+  e: 'KeyE', ㄷ: 'KeyE', ㄸ: 'KeyE', q: 'KeyQ', ㅂ: 'KeyQ', ㅃ: 'KeyQ', h: 'KeyH', ㅗ: 'KeyH', m: 'KeyM', ㅡ: 'KeyM', b: 'KeyB', ㅠ: 'KeyB',
+  shift: 'ShiftLeft', escape: 'Escape', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight',
+};
+const codeOf = (e: KeyboardEvent): string => e.code || LETTERS[e.key.toLowerCase()] || '';
+
 const STICK_RADIUS = 56;
 const MOUSE_SPEED = 0.0024;
 const DRAG_SPEED = 0.0055;
@@ -36,12 +44,13 @@ export class Input {
   ) {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      this.keys.add(e.code);
-      const action = KEYS[e.code];
+      const code = codeOf(e);
+      this.keys.add(code);
+      const action = KEYS[code];
       if (action) this.onAction(action);
-      if (this.enabled && e.code.startsWith('Arrow')) e.preventDefault();
+      if (this.enabled && code.startsWith('Arrow')) e.preventDefault();
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('keyup', (e) => this.keys.delete(codeOf(e)));
     window.addEventListener('blur', () => this.reset());
 
     surface.addEventListener('pointerdown', (e) => this.down(e));

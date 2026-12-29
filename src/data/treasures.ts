@@ -23,7 +23,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '삼국',
     holder: '국립중앙박물관',
     description:
-      '한쪽 다리를 다른 무릎에 얹고, 손가락을 뺨에 댄 채 생각에 잠긴 보살의 모습입니다. 국립중앙박물관에는 이런 모습의 국보 반가사유상이 두 점 있습니다.',
+      '오른발을 왼쪽 무릎에 얹고 손가락으로 턱을 살며시 괸 보살상입니다. 국립중앙박물관에 있는 또 다른 국보 반가사유상과 함께 국내에서 가장 큰 금동 반가사유상입니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111100830000&pageNo=1_1_1_1',
     spots: [
       { x: 262, z: 343 },
@@ -38,7 +38,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '신라',
     holder: '국립중앙박물관',
     description:
-      '경주 황남대총의 북쪽 무덤에서 나온 신라 금관입니다. 머리띠 양옆으로 드리개가 세 쌍이나 달려 있습니다.',
+      '경주 황남대총에서 발견된 신라 금관입니다. 푸른 굽은옥을 많이 달아 화려하고, 길게 늘어뜨린 드리개가 좌우에 세 개씩 있습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1113701910000&pageNo=1_1_1_1',
     spots: [
       { x: -145, z: -250 },
@@ -53,7 +53,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '백제',
     holder: '국립부여박물관',
     description:
-      '1993년 부여 능산리 절터의 진흙 속에서 발견된 향로입니다. 높이가 60cm를 넘는 큰 향로로, 꼭대기에 봉황이 서 있습니다.',
+      '부여 능산리 무덤들 근처의 절터에서 450여 점의 유물과 함께 발견된 높이 64cm의 큰 향로입니다. 용이 몸체를 받치고, 꼭대기에는 봉황이 날개를 펴고 서 있습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1113402870000&pageNo=1_1_1_1',
     spots: [
       { x: -190, z: -112 },
@@ -68,7 +68,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '고려',
     holder: '국립중앙박물관',
     description:
-      '뚜껑에 칠보 무늬를 뚫어 새긴 12세기 고려청자 향로입니다. 받침에서는 작은 토끼 세 마리가 향로를 떠받치고 있습니다.',
+      '향이 피어오르도록 뚜껑을 뚫어 장식한 고려청자 향로입니다. 높이는 15.3cm이고, 토끼 세 마리가 등으로 향로를 떠받치고 있습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111100950000&pageNo=1_1_1_1',
     spots: [
       { x: -104, z: -337 },
@@ -83,7 +83,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '신라',
     holder: '국립중앙박물관',
     description:
-      '1924년 경주 금령총에서 나온, 말 탄 사람 모양의 토기 한 쌍입니다. CT로 살펴보니 물이나 술을 따르는 주전자였습니다.',
+      '1924년 경주 금령총에서 나온, 말을 탄 주인과 하인 모양의 토기 한 쌍입니다. 비어 있는 말의 배 속을 통해 물을 따를 수 있습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111100910000&pageNo=1_1_1_1',
     spots: [
       { x: 62, z: -194 },
@@ -98,7 +98,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '고려',
     holder: '간송미술관',
     description:
-      '구름 사이로 학이 날아오르는 무늬를 상감 기법으로 새긴 고려청자입니다. 학을 위아래로 다르게 배치해 좁은 표면이 넓어 보입니다.',
+      '구름과 학을 상감으로 새긴 고려청자입니다. 원 안의 학은 하늘로 날아오르고, 원 밖의 학은 아래로 내려옵니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111100680000&pageNo=1_1_1_1',
     spots: [
       { x: 172, z: -176 },
@@ -113,7 +113,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '조선',
     holder: '간송미술관',
     description:
-      '1446년에 완성된 목판본 책입니다. 세종이 한글을 만든 까닭과, 글자의 원리와 쓰는 법을 풀이한 내용이 담겨 있습니다.',
+      '1446년 세종의 명으로 정인지 등 집현전 학사들이 만든 한문 해설서입니다. 이 책 덕분에 한글을 만든 원리가 뚜렷이 밝혀졌습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111100700000&pageNo=1_1_1_1',
     spots: [
       { x: -129, z: -170 },
@@ -128,7 +128,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '조선',
     holder: '국립고궁박물관',
     description:
-      '보름달처럼 둥글고 넉넉한 모양의 조선 백자입니다. 높이가 40cm를 넘으며, 2007년에 국보로 지정되었습니다.',
+      '둥근 달을 떠올리게 하는 높이 43.8cm의 조선 백자입니다. 크기가 커서 위와 아래를 따로 만든 뒤 붙여 완성했습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111103100000&pageNo=1_1_1_1',
     spots: [
       { x: 42, z: -40 },
@@ -143,7 +143,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '고려',
     holder: '국립중앙박물관',
     description:
-      '깨끗한 물을 담는 병입니다. 청동에 은실을 박아 버드나무와 갈대, 물새가 있는 물가 풍경을 그려 넣었습니다.',
+      '청동 바탕을 파내고 은을 박아 무늬를 넣은 병입니다. 갈대와 수양버들이 있는 물가에 물새가 노닐고, 사공이 조각배를 젓습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111100920000&pageNo=1_1_1_1',
     spots: [
       { x: -200, z: 145 },
@@ -158,7 +158,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '고려',
     holder: '국립중앙박물관',
     description:
-      '용의 머리와 물고기의 몸을 가진 상상의 동물을 본뜬 고려청자 주전자입니다. 1962년에 국보로 지정되었습니다.',
+      '용의 머리와 물고기의 몸을 가진 상상의 동물 모양 청자 주전자입니다. 손잡이는 연꽃 줄기 모양이고, 뚜껑은 물고기 꼬리를 본떴습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111100610000&pageNo=1_1_1_1',
     spots: [
       { x: 105, z: 275 },
@@ -173,7 +173,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '조선',
     holder: '국립중앙박물관',
     description:
-      '추사 김정희가 제주도에서 유배 생활을 하던 1844년에 그린 그림입니다. 2020년 손창근 님이 기증해 모두의 문화유산이 되었습니다.',
+      '추사 김정희가 1844년 제주도에서 귀양살이할 때 그린 그림입니다. 북경에서 귀한 책을 구해다 준 제자 이상적에게 답례로 그려 주었습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111101800000&pageNo=1_1_1_1',
     spots: [
       { x: 96, z: -100 },
@@ -188,7 +188,7 @@ export const TREASURES: readonly Treasure[] = [
     era: '조선',
     holder: '국립중앙박물관',
     description:
-      '겸재 정선이 75세이던 1751년에 그린, 비 온 뒤의 인왕산입니다. 2021년 국립중앙박물관에 기증되었습니다.',
+      '겸재 정선이 1751년에 비 온 뒤 안개가 피어오르는 인왕산을 직접 보고 그린 그림입니다. 비에 젖은 바위는 큰 붓을 거듭 내리그어 표현했습니다.',
     sourceUrl: 'https://www.heritage.go.kr/heri/cul/culSelectDetail.do?ccbaCpno=1111102160000&pageNo=1_1_1_1',
     spots: [
       { x: -368, z: -360 },

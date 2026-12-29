@@ -6,10 +6,10 @@ const ALLOWED: Record<ScreenName, readonly ScreenName[]> = {
   credits: ['title'],
   explore: ['card', 'pause', 'complete', 'map', 'book'],
   card: ['explore', 'book'],
-  pause: ['explore', 'title', 'book'],
+  pause: ['explore', 'title', 'book', 'map'],
   complete: ['explore', 'title'],
   map: ['explore', 'book'],
-  book: ['explore', 'card'],
+  book: ['explore', 'card', 'map'],
 };
 
 /** 화면 상태 전환. 허용되지 않은 전환은 무시한다. */

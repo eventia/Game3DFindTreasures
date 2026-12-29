@@ -115,16 +115,16 @@ function crown(b: Brush): void {
   const jade = '#3f9f78';
   b.at(0, 0.26, 0).shape(new THREE.CylinderGeometry(0.42, 0.4, 0.13, 32, 1, true), gold);
   for (const y of [0.2, 0.32]) b.at(0, y, 0, [Math.PI / 2, 0, 0]).shape(new THREE.TorusGeometry(0.413, 0.011, 5, 32), pale);
-  // 앞쪽의 출(出)자 모양 세움 장식 셋. 가지가 네 단이다.
+  // 앞쪽의 출(出)자 모양 세움 장식 셋. 가지가 세 단이다.
   for (const a of [-0.95, 0, 0.95]) {
     const s = b.at(Math.sin(a) * 0.42, 0.3, Math.cos(a) * 0.42, [0, a, 0]);
     s.box(0.045, 0.84, 0.018, gold);
-    for (let i = 0; i < 4; i++) {
-      const y = 0.14 + i * 0.17;
-      s.box(0.25, 0.034, 0.018, gold, 0, y, 0);
+    for (let i = 0; i < 3; i++) {
+      const y = 0.16 + i * 0.22;
+      s.box(0.27, 0.034, 0.018, gold, 0, y, 0);
       for (const k of [-1, 1]) {
-        s.box(0.034, 0.125, 0.018, gold, k * 0.108, y, 0);
-        s.ball(0.024, jade, k * 0.108, y + 0.1, 0.02);
+        s.box(0.034, 0.16, 0.018, gold, k * 0.118, y, 0);
+        s.ball(0.024, jade, k * 0.118, y + 0.13, 0.02);
         s.at(k * 0.055, y - 0.03, 0.02, [Math.PI / 2, 0, 0]).cylinder(0.016, 0.016, 0.006, pale, 0, 0, 0, 8);
       }
     }
@@ -213,7 +213,7 @@ function openwork(b: Brush): void {
       r.ball(0.008, '#2c332f', s * 0.024, 0.14, 0.125, 0);
     }
   }
-  // 연꽃잎이 감싼 몸통
+  // 국화잎이 겹겹이 감싼 몸통
   b.at(0, 0.27, 0).lathe([[0, 0], [0.14, 0], [0.28, 0.1], [0.34, 0.25], [0.31, 0.38], [0, 0.39]], glaze, 20);
   for (let j = 0; j < 3; j++)
     for (let i = 0; i < 11; i++) {
