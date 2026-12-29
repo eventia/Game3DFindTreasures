@@ -4,19 +4,18 @@
  */
 import { createRandom } from '../core/random';
 import type { Collider } from '../player/Collision';
-import { RETURN_POINT } from '../data/landmarks';
 import {
   BOUNDS, BRIDGES, BRIDGE_WIDTH, distanceToPath, groundAt, heightAt, INWANG, NAMSAN, RIVER_BRIDGES,
   riverHalfWidth, riverZ, shoreDistance, SPANS, spanAt, STREAM, TRAILS, YEOUIDO, type Path,
 } from './terrain';
 
-import { BUKCHON, inMuseum, nearSite, SITE_COLLIDERS } from './sites';
+import { BUKCHON, DDP, inMuseum, nearSite, PONDS, SITE_COLLIDERS } from './sites';
 
 export { BOUNDS, BRIDGES, BRIDGE_WIDTH, STREAM, heightAt };
 
 export type Road = { path: Path; width: number };
 export type Building = { x: number; z: number; w: number; h: number; d: number; tint: number };
-export type Tree = { x: number; z: number; scale: number; kind: 'round' | 'cone'; ginkgo: boolean };
+export type Tree = { x: number; z: number; scale: number; kind: 'round' | 'cone'; leaf: 'green' | 'ginkgo' | 'blossom' };
 export type Rock = { x: number; z: number; r: number };
 
 export const PALACE = { x: -130, z: -275, gateWidth: 36, gateDepth: 11, gateHeight: 9, wallHeight: 4.2 } as const;
@@ -77,6 +76,7 @@ function canBuild(x: number, z: number, margin: number): boolean {
   if (groundAt(x, z) !== 0 || Math.hypot(x - NAMSAN.x, z - NAMSAN.z) < 101 + margin) return false;
   if (Math.hypot(x - INWANG.x, z - INWANG.z) < 154 + margin) return false;
   if (RESERVED.some((r) => Math.hypot(x - r.x, z - r.z) < r.r + margin)) return false;
+  if (nearSite(x, z, margin + 1)) return false;
   if (x > BUKCHON.minX - margin && x < BUKCHON.maxX + margin && z > BUKCHON.minZ - margin && z < BUKCHON.maxZ + margin) return false;
   return ROADS.every((r) => distanceToPath(x, z, r.path) >= r.width / 2 + 3 + margin);
 }
@@ -133,10 +133,10 @@ export const ROCKS: readonly Rock[] = createRocks();
 function createTrees(): Tree[] {
   const random = createRandom(23);
   const list: Tree[] = [];
-  const add = (x: number, z: number, scale: number, ginkgo = false) =>
-    list.push({ x, z, scale, kind: ginkgo || random() > 0.45 ? 'round' : 'cone', ginkgo });
+  const add = (x: number, z: number, scale: number, leaf: Tree['leaf'] = 'green') =>
+    list.push({ x, z, scale, kind: leaf !== 'green' || random() > 0.45 ? 'round' : 'cone', leaf });
   // 세종대로 은행나무
-  for (let z = -256; z <= -226; z += 10) for (const s of [-1, 1]) add(PALACE.x + s * 12.5, z, 1.15, true);
+  for (let z = -256; z <= -226; z += 10) for (const s of [-1, 1]) add(PALACE.x + s * 12.5, z, 1.15, 'ginkgo');
   // 청계천 가로수
   for (let x = -100; x <= 205; x += 14) {
     if (BRIDGES.some((b) => Math.abs(x - b) < 7)) continue;
@@ -173,6 +173,13 @@ function createTrees(): Tree[] {
   for (const r of RESERVED) {
     if (r.id === 'forest') scatter(90, 1.2, around(r.x, r.z, 0, r.r - 3), () => true);
     else scatter(Math.round(r.r / 3), 1.1, around(r.x, r.z, r.r * 0.8, r.r - 2), (x, z) => x > STREAM.x1 + 6 || z > -170);
+  }
+  // 석촌호수의 벚나무
+  const lake = PONDS[1];
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    const [x, z] = [lake.x + Math.cos(a) * (lake.rx + 7), lake.z + Math.sin(a) * (lake.rz + 7)];
+    if (!onRoad(x, z, 1) && !nearSite(x, z, 1)) add(x, z, 1.25, 'blossom');
   }
   // 큰길 가로수
   for (const road of [ROADS[4]!, ROADS[6]!, ROADS[7]!, ROADS[8]!, ROADS[15]!]) {
@@ -234,9 +241,6 @@ function createColliders(): Collider[] {
   for (const b of BRIDGES)
     for (const s of [-1, 1]) box(b + (s * BRIDGE_WIDTH) / 2, STREAM.z, 0.4, STREAM.halfWidth * 2, 0.9);
   box(STREAM.x0, STREAM.z, 0.5, STREAM.halfWidth * 2, 0.9);
-
-  // 반환소 탁자
-  box(RETURN_POINT.x, RETURN_POINT.z, 3, 1.2, 1);
   return list;
 }
 
@@ -251,6 +255,7 @@ export function areaName(x: number, z: number): string {
   if (Math.hypot(x - INWANG.x, z - INWANG.z) < 150) return '인왕산';
   if (z > -150) return southName(x, z);
   if (x < -212) return '서대문 근처';
+  if (x > DDP[0].x - 18 && x < DDP[1].x + 18 && Math.abs(z - DDP[0].z) < 22) return '동대문디자인플라자';
   if (x > 222) return '동대문 근처';
   if (Math.abs(x - px) < 55 && z < pz - PALACE.gateDepth / 2) return '경복궁 안';
   if (Math.abs(x - px) < 25 && z < -222) return '광화문 앞';
@@ -265,8 +270,11 @@ export function areaName(x: number, z: number): string {
   return `청계천 ${x < 50 ? '서쪽' : '동쪽'} 구간, 물길 ${side}`;
 }
 
+const PARKS: Record<string, string> = { forest: '서울숲', bongeunsa: '봉은사', jamsil: '석촌호수' };
+
 function southName(x: number, z: number): string {
   if (Math.hypot((x - YEOUIDO.x) / YEOUIDO.rx, (z - YEOUIDO.z) / YEOUIDO.rz) < 1) return '여의도';
+  for (const r of RESERVED) if (r.id in PARKS && Math.hypot(x - r.x, z - r.z) < r.r) return PARKS[r.id]!;
   const span = spanAt(x, z);
   if (span) return RIVER_BRIDGES.find((b) => b.x === span.x)!.name;
   const north = z < riverZ(x);

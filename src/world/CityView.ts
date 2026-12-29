@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { createRandom } from '../core/random';
-import { RETURN_POINT } from '../data/landmarks';
 import { Brush, Builder, FOLIAGE, SOLID } from '../models/Builder';
 import { hall, roof } from '../models/hanok';
 import { createLand } from './LandView';
@@ -25,7 +24,8 @@ export function createCity(treeDistance: number): City {
     }
     root.add(group);
   };
-  root.add(createLand(), createLandmarks());
+  root.add(createLand());
+  add(createLandmarks(), 900);
   add(createBuildings(), 900);
 
   const detail = new Builder(110);
@@ -33,7 +33,6 @@ export function createCity(treeDistance: number): City {
   palace(b);
   stream(b);
   rocks(b);
-  returnBooth(b);
   root.add(detail.build(SOLID));
   add(createTrees(), treeDistance);
   return { root, cullables };
@@ -165,6 +164,7 @@ function stream(b: Brush): void {
 
 const GREENS = ['#5f9c57', '#74ad5c', '#4f8d5a', '#8bb65f'];
 const YELLOWS = ['#e0b04a', '#d8a23c', '#e8bd58'];
+const PINKS = ['#f3bccb', '#eda6bb', '#f8d2db'];
 
 function treeTemplate(kind: 'round' | 'cone', color: string): Builder {
   const builder = new Builder();
@@ -188,7 +188,7 @@ function createTrees(): THREE.Group {
   const turn = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   for (const t of TREES) {
-    const colors = t.ginkgo ? YELLOWS : GREENS;
+    const colors = t.leaf === 'ginkgo' ? YELLOWS : t.leaf === 'blossom' ? PINKS : GREENS;
     const color = colors[Math.floor(random() * colors.length)]!;
     const key = t.kind + color;
     let template = templates.get(key);
@@ -206,12 +206,4 @@ function rocks(b: Brush): void {
     const g = b.at(r.x, groundAt(r.x, r.z), r.z, [random(), random() * 6, random() * 0.4]);
     g.ball(r.r, random() > 0.5 ? '#c6c1b4' : '#b8b2a5', 0, 0, 0, 0);
   }
-}
-
-function returnBooth(b: Brush): void {
-  const g = b.at(RETURN_POINT.x, 0, RETURN_POINT.z);
-  g.box(3, 0.95, 1.2, '#5a4636');
-  g.box(3.2, 0.08, 1.4, '#d9b45a', 0, 0.95, 0);
-  for (const x of [-1.7, 1.7]) for (const z of [-1, 1]) g.cylinder(0.06, 0.06, 2.6, '#e9e5da', x, 0, z, 6);
-  roof(g.at(0, 2.6, 0), 4.6, 3.2, 1, 0, '#a63a2c');
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GameState, type PlacedTreasure } from '../../src/core/GameState';
 import { directionName, Hints, STALL_SECONDS } from '../../src/core/Hints';
 import { DEFAULT_SETTINGS, parseSave, SaveStore, type KeyValueStore, type SaveData } from '../../src/core/Save';
+import { AutoQuality } from '../../src/core/AutoQuality';
 import { CollisionWorld } from '../../src/player/Collision';
 import { Player } from '../../src/player/Player';
 import { SafeSpot } from '../../src/player/SafeSpot';
@@ -9,7 +10,7 @@ import { SafeSpot } from '../../src/player/SafeSpot';
 const ids = ['a', 'b', 'c', 'd', 'e'];
 const save: SaveData = {
   version: 1, seed: 5, playSeconds: 61.5, player: { x: 1, z: 2, yaw: 3 },
-  bag: ['a'], returned: ['b', 'c'], lockedId: 'd', landmarks: ['palace'], hints: { d: 1 },
+  bag: ['a'], returned: ['b', 'c'], lockedId: 'd', landmarks: ['palace'], stations: ['yongsan'], hints: { d: 1 },
 };
 const memory = (): KeyValueStore & { data: Map<string, string> } => {
   const data = new Map<string, string>();
@@ -36,6 +37,10 @@ describe('저장', () => {
   ])('손상된 저장은 버린다: %s', (_, text) => {
     expect(parseSave(text, ids)).toBeNull();
   });
+  it('지하철이 생기기 전의 저장도 이어진다', () => {
+    const { stations: _, ...old } = save;
+    expect(parseSave(JSON.stringify(old), ids)).toEqual({ ...save, stations: [] });
+  });
   it('저장이 막힌 브라우저에서도 오류를 내지 않는다', () => {
     const broken: KeyValueStore = {
       getItem: () => { throw new Error('막힘'); },
@@ -51,8 +56,8 @@ describe('저장', () => {
   it('설정 값은 범위 안으로 맞춘다', () => {
     const raw = memory();
     const store = new SaveStore(ids, raw);
-    store.saveSettings({ volume: 0, sensitivity: 9 });
-    expect(store.loadSettings()).toEqual({ volume: 0, sensitivity: 2 });
+    store.saveSettings({ volume: 0, sensitivity: 9, quality: 'low' });
+    expect(store.loadSettings()).toEqual({ volume: 0, sensitivity: 2, quality: 'low' });
     raw.data.set('find-treasures:settings', 'x{');
     expect(store.loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
@@ -111,6 +116,27 @@ describe('힌트', () => {
     expect([to(0, -9), to(9, -9), to(9, 0), to(9, 9), to(0, 9), to(-9, 9), to(-9, 0), to(-9, -9)]).toEqual([
       '북쪽', '북동쪽', '동쪽', '남동쪽', '남쪽', '남서쪽', '서쪽', '북서쪽',
     ]);
+  });
+});
+
+describe('자동 품질', () => {
+  const run = (q: AutoQuality, fps: number, seconds: number) => {
+    let changes = 0;
+    for (let i = 0; i < fps * seconds; i++) if (q.update(1 / fps)) changes++;
+    return changes;
+  };
+  it('느리면 한 단계씩 내리고, 빠르면 그대로 둔다', () => {
+    const q = new AutoQuality();
+    expect(run(q, 60, 20)).toBe(0);
+    expect(run(q, 20, 5)).toBe(1);
+    expect(q.level).toBe(1);
+    expect(run(q, 15, 60)).toBe(1);
+    expect(q.level).toBe(0);
+  });
+  it('탭을 옮겼다 돌아온 것을 느린 것으로 보지 않는다', () => {
+    const q = new AutoQuality();
+    for (let i = 0; i < 50; i++) q.update(3);
+    expect(q.level).toBe(2);
   });
 });
 

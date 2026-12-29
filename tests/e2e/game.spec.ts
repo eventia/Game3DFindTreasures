@@ -29,6 +29,8 @@ const capture = async (page: Page, info: TestInfo, name: string) => {
 };
 const start = (page: Page) => page.locator('#start-button').click();
 const position = (page: Page) => page.evaluate(() => ({ x: window.game.player.x, z: window.game.player.z }));
+/** 신호 번호 순서로 놓인 진열장의 위치. */
+const caseOf = (index: number) => ({ x: -82 + (index % 6) * 8, z: index < 6 ? 100 : 113 });
 const goTo = (page: Page, x: number, z: number) => page.evaluate(([a, b]) => window.game.player.teleport(a!, b!), [x, z]);
 
 /** 카드 캔버스에 실제로 그려진 색의 수. 비어 있으면 1이다. */
@@ -41,7 +43,7 @@ const drawnColors = (page: Page) =>
     return seen.size;
   });
 
-test('국보 12점을 찾아 세 점씩 돌려주면 시험판이 끝난다', async ({ page }, info) => {
+test('국보 12점을 찾아 세 점씩 돌려주면 게임이 끝난다', async ({ page }, info) => {
   const touch = info.project.name === 'mobile';
   const use = () => (touch ? page.locator('#use-button').click() : page.keyboard.press('e'));
   await capture(page, info, '1-title.png');
@@ -66,13 +68,13 @@ test('국보 12점을 찾아 세 점씩 돌려주면 시험판이 끝난다', as
     await expect(page.locator('#card')).toBeHidden();
     if (held < 3) continue;
 
-    // 가방이 가득 차면 탐지기가 반환소까지의 거리를 보여준다.
-    await expect(page.locator('#signal')).toHaveText('반환소까지');
-    const toBooth = Math.hypot(spot.x - 1.2 + 112, spot.z + 244);
-    await expect.poll(async () => Math.abs(Number(await page.locator('#distance').textContent()) - toBooth)).toBeLessThan(3);
-    await goTo(page, -112, -241.5);
-    await expect(page.locator('#prompt')).toHaveText(/돌려주기/);
+    // 가방이 가득 차면 탐지기가 박물관의 가장 가까운 제 번호 진열장까지의 거리를 보여준다.
+    await expect(page.locator('#signal')).toHaveText('박물관까지');
+    const toCase = Math.min(...[i - 2, i - 1, i].map((j) => Math.hypot(spot.x - 1.2 - caseOf(j).x, spot.z - caseOf(j).z)));
+    await expect.poll(async () => Math.abs(Number(await page.locator('#distance').textContent()) - toCase)).toBeLessThan(3);
     for (let k = 0; k < 3; k++) {
+      await goTo(page, caseOf(i - 2 + k).x, caseOf(i - 2 + k).z - 2.2);
+      await expect(page.locator('#prompt')).toHaveText(/돌려주기/);
       await use();
       await expect(page.locator('#count-returned')).toHaveText(`${i - 1 + k} / 12`);
     }
@@ -172,7 +174,35 @@ test('물길에 빠지면 안전한 곳으로 돌아온다', async ({ page }) =>
   });
   await expect(page.locator('#toast')).toHaveText(/안전한 곳으로/);
   const at = await position(page);
-  expect(Math.hypot(at.x + 127, at.z + 236)).toBeLessThan(3);
+  expect(Math.hypot(at.x + 62, at.z - 95)).toBeLessThan(3);
+});
+
+test('지도에서 가 본 지하철역으로 이동한다', async ({ page }, info) => {
+  const openMap = () => (info.project.name === 'mobile' ? page.locator('#map-button').click() : page.keyboard.press('m'));
+  await start(page);
+  await openMap();
+  await expect(page.locator('#map')).toBeVisible();
+  await expect(page.locator('[data-station=yongsan]')).toBeEnabled();
+  await expect(page.locator('[data-station=jamsil]')).toBeDisabled();
+  await page.locator('#map-close').click();
+  await expect(page.locator('#map')).toBeHidden();
+
+  await goTo(page, 396, 367);
+  await expect(page.locator('#toast')).toHaveText(/잠실역 등록/);
+  await goTo(page, -130, -230);
+  await expect(page.locator('#count-places')).toHaveText(/^[1-9]\d* \/ 12$/);
+  await openMap();
+  await capture(page, info, 'map.png');
+  await page.locator('[data-station=jamsil]').click();
+  await expect(page.locator('#map')).toBeHidden();
+  const at = await position(page);
+  expect(Math.hypot(at.x - 396, at.z - 366)).toBeLessThan(2);
+
+  // 등록한 역은 새로고침해도 남는다.
+  await page.goto('./?test');
+  await page.locator('#continue-save-button').click();
+  await openMap();
+  await expect(page.locator('[data-station=jamsil]')).toBeEnabled();
 });
 
 test('직접 움직이면 거리 숫자가 바뀐다', async ({ page }, info) => {

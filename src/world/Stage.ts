@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createTreasure } from '../models/treasures';
+import type { QualityLevel } from '../core/AutoQuality';
 import { createCity, type Cullable } from './CityView';
 
 const SUN = new THREE.Vector3(55, 85, 50);
@@ -11,11 +12,14 @@ export class Stage {
   private readonly sun = new THREE.DirectionalLight('#fff1d6', 2.7);
   private readonly shadowTexel: number;
   private readonly cullables: Cullable[];
+  private readonly fullRatio: number;
+  private reach = 1;
   private preview: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; model: THREE.Group } | null = null;
 
   constructor(canvas: HTMLCanvasElement, mobile: boolean) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 2));
+    this.fullRatio = Math.min(window.devicePixelRatio, mobile ? 1.5 : 2);
+    this.renderer.setPixelRatio(this.fullRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -38,6 +42,14 @@ export class Stage {
     this.scene.add(this.sun, this.sun.target, city.root);
   }
 
+  /** 느린 기기에서 그림자, 해상도, 보이는 거리를 차례로 낮춘다. */
+  setQuality(level: QualityLevel, camera: THREE.PerspectiveCamera): void {
+    this.sun.castShadow = level === 2;
+    this.renderer.setPixelRatio(level === 0 ? Math.min(1, this.fullRatio) : this.fullRatio);
+    this.reach = level === 0 ? 0.55 : 1;
+    this.resize(camera);
+  }
+
   resize(camera: THREE.PerspectiveCamera): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -57,7 +69,7 @@ export class Stage {
 
   render(camera: THREE.Camera): void {
     // 멀리 있는 나무와 건물 묶음은 그리지 않는다.
-    for (const c of this.cullables) c.object.visible = c.center.distanceTo(camera.position) - c.radius < c.far;
+    for (const c of this.cullables) c.object.visible = c.center.distanceTo(camera.position) - c.radius < c.far * this.reach;
     this.renderer.render(this.scene, camera);
   }
 

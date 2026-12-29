@@ -1,8 +1,8 @@
 import type { Treasure, Spot } from '../data/treasures';
 import { createRandom } from './random';
 
-/** 국보 사이의 최소 거리(m). 시험판 구역이 좁아 40이고, 맵을 넓히는 M4에서 60으로 늘린다. */
-export const MIN_TREASURE_GAP = 40;
+/** 국보 사이의 최소 거리(m). */
+export const MIN_TREASURE_GAP = 60;
 
 export type ChosenSpot = { treasure: Treasure; spot: Spot };
 

@@ -54,6 +54,10 @@ export class Sound {
     [587, 880].forEach((f, i) => this.tone(f, i * 0.14, 0.6, 0.18, 'triangle'));
   }
 
+  train(): void {
+    [659, 523, 587, 392].forEach((f, i) => this.tone(f, i * 0.16, 0.5, 0.16, 'triangle'));
+  }
+
   click(): void {
     this.tone(500, 0, 0.06, 0.14, 'triangle');
   }

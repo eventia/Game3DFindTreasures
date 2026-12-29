@@ -5,9 +5,10 @@ import { hall, house, roof } from '../models/hanok';
 import {
   BONGEUNSA, CASE_SIZE, CASES, FORTRESS, FORTRESS_HEIGHT, GYEONGHOERU, HOUSES, MUSEUM, MUSEUM_COLUMNS, MUSEUM_DESK, SUNGNYEMUN,
 } from './sites';
+import { drawModern, stationSigns } from './ModernView';
 import { groundAt } from './terrain';
 
-/** 전통 명소와 박물관 건물. 구역마다 메시 하나로 합쳐 화면 밖은 그리지 않는다. */
+/** 명소와 박물관 건물. 구역마다 메시 하나로 합쳐 화면 밖은 그리지 않는다. */
 export function createLandmarks(): THREE.Group {
   const builder = new Builder(110);
   const b = new Brush(builder);
@@ -17,11 +18,12 @@ export function createLandmarks(): THREE.Group {
   bongeunsa(b);
   fortress(b);
   museum(b);
+  drawModern(b);
   const group = builder.build(SOLID);
   const indoor = new Builder();
   museumInside(new Brush(indoor));
   group.add(...indoor.bakeShade().build(INDOOR).children);
-  group.add(museumSign());
+  group.add(museumSign(), ...stationSigns());
   return group;
 }
 

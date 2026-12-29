@@ -17,6 +17,7 @@ export class Hud {
   private readonly root = element('hud');
   private readonly placeName = element('place-name');
   private readonly goal = element('goal');
+  private readonly places = element('count-places');
   private readonly returned = element('count-returned');
   private readonly bag = element('count-bag');
   private readonly toastBox = element('toast');
@@ -43,7 +44,8 @@ export class Hud {
     if (this.hintButton.hidden === visible) this.hintButton.hidden = !visible;
   }
 
-  setCounts(returned: string, bag: string): void {
+  setCounts(returned: string, places: string, bag: string): void {
+    setText(this.places, places);
     setText(this.returned, returned);
     setText(this.bag, bag);
   }

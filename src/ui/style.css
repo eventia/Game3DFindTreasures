@@ -120,3 +120,32 @@ dd { margin: 0; }
   .title-text { gap: 8px; }
   .title-text button { padding: 8px 32px; font-size: 1rem; }
 }
+
+/* 지도 */
+.map-box { display: flex; background: #1b2438; border-radius: 16px; overflow: hidden; max-width: 97vw; max-height: 94vh; }
+.map-frame { position: relative; height: min(94vh, calc((97vw - 190px) / 1.287)); aspect-ratio: 1120 / 870; flex: none; }
+#map-canvas { width: 100%; height: 100%; display: block; }
+#map-pins { position: absolute; inset: 0; overflow: hidden; }
+.pin { position: absolute; transform: translate(-50%, -50%); }
+.pin.place { background: rgb(255 253 246 / 88%); color: #232a3d; border-radius: 6px; padding: 0 5px; font-size: clamp(0.6rem, 1.9vh, 0.86rem); font-weight: 700; white-space: nowrap; }
+.pin.seen { background: #2f7a68; color: #fff; }
+.pin.museum { background: #a63a2c; color: #fff; }
+.pin.station { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid #fff; background: #17407a; font-size: 0.8rem; line-height: 1; }
+.pin.station:disabled { background: #8b909c; }
+.pin.me { width: 0; height: 0; border: 9px solid transparent; border-top: 0; border-bottom: 22px solid #e0342b; filter: drop-shadow(0 0 2px #fff); z-index: 1; }
+.map-side { width: 190px; padding: clamp(10px, 3vh, 24px) 14px; display: grid; gap: clamp(4px, 1.4vh, 12px); align-content: start; overflow: auto; }
+.map-side h2 { font-size: 1.25rem; }
+#station-list { display: grid; gap: 6px; }
+#station-list button { padding: 6px 10px; text-align: left; font-size: 0.9rem; }
+button:disabled { opacity: 0.55; cursor: default; }
+select { font: inherit; padding: 6px; border-radius: 8px; background: #2b3752; color: #f6f1e4; border: 1px solid #55617c; }
+.touch #counts { gap: 10px; }
+.pin.place { transform: translate(-50%, -135%); }
+@media (max-height: 480px) {
+  .map-side { gap: 4px; padding: 8px 12px; }
+  .map-side h2 { font-size: 1rem; }
+  .map-side p { font-size: 0.75rem; line-height: 1.3; }
+  #station-list { gap: 4px; }
+  #station-list button { padding: 5px 10px; font-size: 0.8rem; }
+  #map-close { padding: 6px; }
+}

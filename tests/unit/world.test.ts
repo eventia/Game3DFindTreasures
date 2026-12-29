@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { chooseSpots, MIN_TREASURE_GAP } from '../../src/core/Placement';
-import { LANDMARKS, RETURN_POINT, START } from '../../src/data/landmarks';
+import { LANDMARKS, START } from '../../src/data/landmarks';
+import { exitOf, STATIONS } from '../../src/data/stations';
 import { TREASURES } from '../../src/data/treasures';
 import { CollisionWorld } from '../../src/player/Collision';
 import { Player, PLAYER_RADIUS, RUN_SPEED } from '../../src/player/Player';
 import { INWANG, NAMSAN, RIVER_BRIDGES, SPANS, TRAILS, WADE_LIMIT, deckHeight, distanceToPath, groundAt, riverZ, shoreDistance } from '../../src/world/terrain';
-import { BUKCHON, CASES, CASE_RANGE, FORTRESS, HOUSES, MUSEUM, SUNGNYEMUN, nearSite } from '../../src/world/sites';
+import { BUKCHON, CASES, CASE_RANGE, DDP, FORTRESS, HOUSES, MUSEUM, PONDS, SUNGNYEMUN, nearSite } from '../../src/world/sites';
+import { createWalks } from '../../src/world/walks';
 import { BOUNDS, BUILDINGS, COLLIDERS, GATE_ARCHES, PALACE, ROADS, TREES, areaName, heightAt } from '../../src/world/layout';
 
 const world = new CollisionWorld(COLLIDERS, BOUNDS);
@@ -57,15 +59,18 @@ describe('맵', () => {
       expect(reachable(x, z, 1.5)).toBe(true);
     },
   );
-  it('반환소와 명소 안내 범위에 갈 수 있다', () => {
-    expect(reachable(RETURN_POINT.x, RETURN_POINT.z, 3)).toBe(true);
+  it('명소 12곳의 안내 범위와 지하철역 출구에 갈 수 있다', () => {
+    expect(LANDMARKS).toHaveLength(12);
+    expect(STATIONS).toHaveLength(6);
+    for (const s of STATIONS) expect(reachable(exitOf(s).x, exitOf(s).z, 0.8), s.name).toBe(true);
     for (const l of LANDMARKS) {
       expect(l.radius).toBeGreaterThan(10);
-      expect(reachable(l.x, l.z, 3) || reachable(l.x, l.z + l.radius - 4, 3), l.name).toBe(true);
+      const around = Array.from({ length: 16 }, (_, i) => [Math.cos(i / 2.5), Math.sin(i / 2.5)] as const);
+      expect(around.some(([c, s]) => reachable(l.x + c * l.radius * 0.7, l.z + s * l.radius * 0.7, 2)), l.name).toBe(true);
     }
   });
   it('산꼭대기, 여의도, 강남까지 걸어서 갈 수 있다', () => {
-    for (const [px, pz] of [[NAMSAN.x, NAMSAN.z], [INWANG.x, INWANG.z], [-400, 212], [60, 330], [370, 330], [-380, 330], [530, 60], [-530, 380]] as const)
+    for (const [px, pz] of [[NAMSAN.x + 9, NAMSAN.z], [INWANG.x, INWANG.z], [-400, 212], [60, 330], [370, 330], [-380, 330], [530, 60], [-530, 380]] as const)
       expect(reachable(px, pz, 3), `${px}, ${pz}`).toBe(true);
   });
   it('어느 도로에서든 걸을 수 있다', () => {
@@ -89,6 +94,15 @@ describe('맵', () => {
     // 진열장 앞에 섰을 때 옆 진열장과 헷갈리지 않는다.
     for (const [i, a] of CASES.entries())
       for (const b of CASES.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(CASE_RANGE * 2);
+  });
+  it('DDP 두 건물 사이로 지나가고, 호수와 연못에는 들어갈 수 없다', () => {
+    expect(reachable((DDP[0].x + DDP[1].x) / 2, DDP[0].z, 1)).toBe(true);
+    for (const p of PONDS) expect(reachable(p.x, p.z, 3)).toBe(false);
+  });
+  it('행인이 다니는 길에 장애물이 없다', () => {
+    const walks = createWalks(world);
+    expect(walks.length).toBeGreaterThan(50);
+    for (const w of walks) for (const t of [0, 0.25, 0.5, 0.75, 1]) expect(world.blocked(w.ax + (w.bx - w.ax) * t, w.az + (w.bz - w.az) * t, 0.5)).toBe(false);
   });
   it('인왕산 성벽 양쪽에 모두 갈 수 있다', () => {
     const [x, z] = FORTRESS[0][70]!;

@@ -1,4 +1,5 @@
 import { BAG_CAPACITY, type Progress } from './GameState';
+import type { QualitySetting } from './AutoQuality';
 import type { HintLevel } from './Hints';
 
 const SAVE_KEY = 'find-treasures:save';
@@ -9,11 +10,12 @@ export type SaveData = Progress & {
   seed: number;
   player: { x: number; z: number; yaw: number };
   landmarks: string[];
+  stations: string[];
   hints: Record<string, HintLevel>;
 };
 
-export type Settings = { volume: number; sensitivity: number };
-export const DEFAULT_SETTINGS: Settings = { volume: 0.6, sensitivity: 1 };
+export type Settings = { volume: number; sensitivity: number; quality: QualitySetting };
+export const DEFAULT_SETTINGS: Settings = { volume: 0.6, sensitivity: 1, quality: 'auto' };
 
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -32,9 +34,10 @@ export function parseSave(text: string | null, treasureIds: readonly string[]): 
   }
   if (!isRecord(data) || data.version !== 1) return null;
   const { seed, player, bag, returned, landmarks, lockedId, playSeconds, hints } = data;
+  const stations = data.stations ?? []; // 지하철이 생기기 전의 저장에는 없다
   if (!isNumber(seed) || !isNumber(playSeconds) || playSeconds < 0) return null;
   if (!isRecord(player) || !isNumber(player.x) || !isNumber(player.z) || !isNumber(player.yaw)) return null;
-  if (!isStringList(bag) || !isStringList(returned) || !isStringList(landmarks)) return null;
+  if (!isStringList(bag) || !isStringList(returned) || !isStringList(landmarks) || !isStringList(stations)) return null;
   const held = [...bag, ...returned];
   if (bag.length > BAG_CAPACITY || new Set(held).size !== held.length) return null;
   if (!held.every((id) => treasureIds.includes(id))) return null;
@@ -46,7 +49,7 @@ export function parseSave(text: string | null, treasureIds: readonly string[]): 
     levels[id] = level;
   }
   return {
-    version: 1, seed, playSeconds, bag, returned, landmarks, lockedId, hints: levels,
+    version: 1, seed, playSeconds, bag, returned, landmarks, stations, lockedId, hints: levels,
     player: { x: player.x, z: player.z, yaw: player.yaw },
   };
 }
@@ -101,6 +104,7 @@ export class SaveStore {
       return {
         volume: pick(data.volume, 0, 1, DEFAULT_SETTINGS.volume),
         sensitivity: pick(data.sensitivity, 0.3, 2, DEFAULT_SETTINGS.sensitivity),
+        quality: data.quality === 'high' || data.quality === 'low' ? data.quality : 'auto',
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
