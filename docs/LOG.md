@@ -4,6 +4,12 @@
 
 ## 1. 작업 기록
 
+### 2026-12-29: GitHub Pages 공개
+
+- 사용자 요청으로 공개 저장소 [eventia/Game3DFindTreasures](https://github.com/eventia/Game3DFindTreasures)를 만들고 시험판을 올렸다.
+- 공개 주소는 https://eventia.github.io/Game3DFindTreasures/ 이다. `main`에 올리면 검사를 통과한 뒤 자동으로 배포된다.
+- **다음 할 일:** 휴대폰 성능 측정(T-208), 직접 플레이 평가(T-209).
+
 ### 2026-12-29: M1 준비와 M2 시험판 구현
 
 - 사용자가 개발 시작을 승인했다. 열린 질문은 기본안으로 진행한다.
@@ -73,7 +79,7 @@
 | 번호 | 질문 | 기본안 | 필요한 시점 |
 |---|---|---|---|
 | Q-1 | 게임 제목 | 사라진 국보를 찾아서 | M6 |
-| Q-2 | GitHub 계정과 저장소 이름, 공개 여부 | 저장소 이름 `find-treasures`, 공개 | M1 |
+| Q-2 | GitHub 계정과 저장소 이름, 공개 여부 | **결정:** `eventia/Game3DFindTreasures`, 공개 | 완료 |
 | Q-3 | 꼭 넣고 싶은 명소나 국보 | PRD 6장 목록 | M4 |
 | Q-4 | 가방 3점 제한 | 유지 | M3 |
 | Q-5 | 시험할 휴대폰 기종 | 가지고 있는 기기 | M2 |

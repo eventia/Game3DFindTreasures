@@ -2,6 +2,8 @@
 
 서울 곳곳에 숨겨진 국보를 전파탐지기로 찾아 박물관에 돌려주는 3D 웹 게임입니다. 지금은 광화문~청계천 시험판입니다.
 
+**플레이:** https://eventia.github.io/Game3DFindTreasures/
+
 ## 실행
 
 Node.js 24 이상이 필요합니다.
