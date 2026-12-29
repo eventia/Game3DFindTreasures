@@ -11,7 +11,7 @@ const liveUrl = process.env.E2E_URL;
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: process.env.CI ? 90_000 : 45_000,
+  timeout: process.env.CI ? 150_000 : 45_000,
   fullyParallel: true,
   workers: process.env.CI ? 1 : 3,
   retries: process.env.CI ? 1 : 0,

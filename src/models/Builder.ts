@@ -15,10 +15,7 @@ export class Builder {
   add(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, matrix: THREE.Matrix4): void {
     const flat = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(matrix);
     flat.computeVertexNormals(); // 정점을 공유하지 않으므로 면마다 평평한 음영이 된다.
-    const e = matrix.elements;
-    const key = this.cell ? `${Math.floor(e[12]! / this.cell)},${Math.floor(e[14]! / this.cell)}` : '';
-    let chunk = this.chunks.get(key);
-    if (!chunk) this.chunks.set(key, (chunk = { position: [], normal: [], color: [] }));
+    const chunk = this.chunkFor(matrix.elements);
     const p = flat.getAttribute('position').array;
     const n = flat.getAttribute('normal').array;
     const c = Builder.color.set(color);
@@ -29,6 +26,35 @@ export class Builder {
     }
     flat.dispose();
     geometry.dispose();
+  }
+
+  /** 다른 Builder에 만들어 둔 모양을 그대로 찍는다. 나무처럼 많은 것을 빠르게 놓을 때 쓴다. */
+  stamp(template: Builder, matrix: THREE.Matrix4): void {
+    const e = matrix.elements;
+    const chunk = this.chunkFor(e);
+    // 크기가 모든 방향으로 같다고 보고 법선은 회전만 한다.
+    const scale = Math.hypot(e[0]!, e[1]!, e[2]!);
+    for (const from of template.chunks.values()) {
+      const { position: p, normal: n } = from;
+      for (let i = 0; i < p.length; i += 3) {
+        const [x, y, z] = [p[i]!, p[i + 1]!, p[i + 2]!];
+        const [u, v, w] = [n[i]! / scale, n[i + 1]! / scale, n[i + 2]! / scale];
+        chunk.position.push(
+          e[0]! * x + e[4]! * y + e[8]! * z + e[12]!,
+          e[1]! * x + e[5]! * y + e[9]! * z + e[13]!,
+          e[2]! * x + e[6]! * y + e[10]! * z + e[14]!,
+        );
+        chunk.normal.push(e[0]! * u + e[4]! * v + e[8]! * w, e[1]! * u + e[5]! * v + e[9]! * w, e[2]! * u + e[6]! * v + e[10]! * w);
+        chunk.color.push(from.color[i]!, from.color[i + 1]!, from.color[i + 2]!);
+      }
+    }
+  }
+
+  private chunkFor(e: readonly number[]): Chunk {
+    const key = this.cell ? `${Math.floor(e[12]! / this.cell)},${Math.floor(e[14]! / this.cell)}` : '';
+    let chunk = this.chunks.get(key);
+    if (!chunk) this.chunks.set(key, (chunk = { position: [], normal: [], color: [] }));
+    return chunk;
   }
 
   build(material: THREE.Material = SOLID): THREE.Group {

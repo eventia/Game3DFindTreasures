@@ -4,26 +4,33 @@ import { LANDMARKS, RETURN_POINT, START } from '../../src/data/landmarks';
 import { TREASURES } from '../../src/data/treasures';
 import { CollisionWorld } from '../../src/player/Collision';
 import { Player, PLAYER_RADIUS, RUN_SPEED } from '../../src/player/Player';
-import { BOUNDS, BUILDINGS, COLLIDERS, GATE_ARCHES, PALACE, areaName, heightAt } from '../../src/world/layout';
+import { INWANG, NAMSAN, RIVER_BRIDGES, SPANS, WADE_LIMIT, deckHeight, distanceToPath, groundAt, riverZ, shoreDistance } from '../../src/world/terrain';
+import { BOUNDS, BUILDINGS, COLLIDERS, GATE_ARCHES, PALACE, ROADS, TREES, areaName, heightAt } from '../../src/world/layout';
 
 const world = new CollisionWorld(COLLIDERS, BOUNDS);
 
 /** 출발점에서 1 m 격자로 걸어서 닿는 칸. */
 function walkable(): (x: number, z: number, within: number) => boolean {
-  const seen = new Set<string>();
-  const queue: [number, number][] = [[Math.round(START.x), Math.round(START.z)]];
-  seen.add(queue[0]!.join());
-  for (let i = 0; i < queue.length; i++) {
-    const [x, z] = queue[i]!;
+  const width = BOUNDS.maxX - BOUNDS.minX + 1;
+  const depth = BOUNDS.maxZ - BOUNDS.minZ + 1;
+  const seen = new Uint8Array(width * depth);
+  const index = (x: number, z: number) => (x - BOUNDS.minX) * depth + (z - BOUNDS.minZ);
+  const inside = (x: number, z: number) => x >= BOUNDS.minX && x <= BOUNDS.maxX && z >= BOUNDS.minZ && z <= BOUNDS.maxZ;
+  const queue: number[] = [START.x, START.z];
+  seen[index(START.x, START.z)] = 1;
+  for (let i = 0; i < queue.length; i += 2) {
+    const x = queue[i]!;
+    const z = queue[i + 1]!;
+    const here = heightAt(x, z);
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const nx = x + dx;
       const nz = z + dz;
-      const key = `${nx},${nz}`;
-      if (seen.has(key) || nx < BOUNDS.minX || nx > BOUNDS.maxX || nz < BOUNDS.minZ || nz > BOUNDS.maxZ) continue;
-      if (Math.abs(heightAt(nx, nz) - heightAt(x, z)) > 0.7) continue;
+      if (!inside(nx, nz) || seen[index(nx, nz)]) continue;
+      const there = heightAt(nx, nz);
+      if (there < WADE_LIMIT || Math.abs(there - here) > 0.7) continue;
       if (world.blocked(nx, nz, PLAYER_RADIUS) || world.blocked(x + dx / 2, z + dz / 2, PLAYER_RADIUS)) continue;
-      seen.add(key);
-      queue.push([nx, nz]);
+      seen[index(nx, nz)] = 1;
+      queue.push(nx, nz);
     }
   }
   return (x, z, within) => {
@@ -31,7 +38,7 @@ function walkable(): (x: number, z: number, within: number) => boolean {
       for (let dz = -3; dz <= 3; dz++) {
         const gx = Math.round(x) + dx;
         const gz = Math.round(z) + dz;
-        if (Math.hypot(gx - x, gz - z) <= within && seen.has(`${gx},${gz}`)) return true;
+        if (Math.hypot(gx - x, gz - z) <= within && inside(gx, gz) && seen[index(gx, gz)]) return true;
       }
     return false;
   };
@@ -53,10 +60,59 @@ describe('맵', () => {
     expect(reachable(RETURN_POINT.x, RETURN_POINT.z, 3)).toBe(true);
     for (const l of LANDMARKS) expect(l.radius).toBeGreaterThan(10);
   });
+  it('산꼭대기, 여의도, 강남까지 걸어서 갈 수 있다', () => {
+    for (const [px, pz] of [[NAMSAN.x, NAMSAN.z], [INWANG.x, INWANG.z], [-400, 212], [60, 330], [370, 330], [-380, 330], [530, 60], [-530, 380]] as const)
+      expect(reachable(px, pz, 3), `${px}, ${pz}`).toBe(true);
+  });
+  it('어느 도로에서든 걸을 수 있다', () => {
+    for (const { path } of ROADS)
+      for (let i = 1; i < path.length; i++) {
+        const [ax, az] = path[i - 1]!;
+        const [bx, bz] = path[i]!;
+        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 8);
+        for (let k = 0; k <= n; k++) {
+          const x = ax + ((bx - ax) * k) / n;
+          const z = az + ((bz - az) * k) / n;
+          if (x < BOUNDS.minX || x > BOUNDS.maxX || z < BOUNDS.minZ || z > BOUNDS.maxZ) continue;
+          expect(reachable(x, z, 1.5), `${x.toFixed()}, ${z.toFixed()}`).toBe(true);
+        }
+      }
+  });
+  it('강 한가운데에는 갈 수 없다', () => {
+    for (const x of [-200, -60, 200, 300, 480]) expect(reachable(x, riverZ(x), 3)).toBe(false);
+  });
   it('일반 건물이 서로 겹치지 않는다', () => {
-    for (const [i, a] of BUILDINGS.entries())
-      for (const b of BUILDINGS.slice(i + 1))
-        expect(Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.z - b.z) < (a.d + b.d) / 2).toBe(false);
+    // 건물이 많아 쌍마다 expect를 부르면 느리다. 모든 쌍을 비교하고 겹친 것만 모아 한 번에 확인한다.
+    const overlaps: string[] = [];
+    for (let i = 0; i < BUILDINGS.length; i++)
+      for (let j = i + 1; j < BUILDINGS.length; j++) {
+        const [a, b] = [BUILDINGS[i]!, BUILDINGS[j]!];
+        if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.z - b.z) < (a.d + b.d) / 2) overlaps.push(`${i}-${j}`);
+      }
+    expect(BUILDINGS.length).toBeGreaterThan(300);
+    expect(overlaps).toEqual([]);
+  });
+});
+
+describe('지형', () => {
+  it('다리는 네 구간이고 양 끝이 땅과 이어진다', () => {
+    expect(SPANS.map((s) => s.x)).toEqual([-380, -380, 60, 370]);
+    for (const s of SPANS) {
+      for (const z of [s.z0, s.z1]) {
+        expect(shoreDistance(s.x, z)).toBeGreaterThan(0);
+        expect(Math.abs(deckHeight(s, z) - groundAt(s.x, z))).toBeLessThan(0.05);
+      }
+      expect(heightAt(s.x, (s.z0 + s.z1) / 2)).toBeGreaterThan(1);
+    }
+  });
+  it('강가 도로가 물에 잠기지 않고 건물이 산이나 강에 서지 않는다', () => {
+    for (const b of BUILDINGS) expect(groundAt(b.x, b.z)).toBe(0);
+    for (const t of TREES) expect(groundAt(t.x, t.z)).toBeGreaterThanOrEqual(0);
+    for (const r of ROADS) for (const [x, z] of r.path) expect(heightAt(x, z)).toBeGreaterThanOrEqual(0);
+  });
+  it('건물이 도로를 막지 않는다', () => {
+    for (const b of BUILDINGS)
+      for (const r of ROADS) expect(distanceToPath(b.x, b.z, r.path)).toBeGreaterThan(r.width / 2 + Math.max(b.w, b.d) / 2);
   });
 });
 
@@ -83,6 +139,15 @@ describe('이동과 충돌', () => {
   it('청계천에는 빠지지 않고 다리로는 건넌다', () => {
     expect(run({ x: 60, z: -196 }, 0, 3).z).toBeLessThan(-190);
     expect(run({ x: 20, z: -200 }, 0, 4).z).toBeGreaterThan(-175);
+  });
+  it.each(RIVER_BRIDGES.map((b) => [b.name, b.x] as const))('%s를 달려서 건넌다', (_, x) => {
+    const start = riverZ(x) - 90;
+    expect(run({ x, z: start }, 0, 22).z).toBeGreaterThan(riverZ(x) + 80);
+  });
+  it('강물에는 들어가지 못하고 물가를 따라 미끄러진다', () => {
+    const p = run({ x: 200, z: 150 }, 0.6, 12);
+    expect(heightAt(p.x, p.z)).toBeGreaterThanOrEqual(WADE_LIMIT);
+    expect(p.x).toBeGreaterThan(225);
   });
   it('어느 방향으로 오래 달려도 맵 안에 있고 벽에 박히지 않는다', () => {
     for (let a = 0; a < 16; a++) {

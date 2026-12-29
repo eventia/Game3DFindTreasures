@@ -1,3 +1,4 @@
+import { WADE_LIMIT } from '../world/terrain';
 import type { CollisionWorld } from './Collision';
 
 export const WALK_SPEED = 5;
@@ -45,22 +46,44 @@ export class Player {
 
     const oldX = this.x;
     const oldZ = this.z;
-    const next = this.world.resolve(this.x + this.vx * dt, this.z + this.vz * dt, PLAYER_RADIUS);
-    const run = Math.hypot(next.x - oldX, next.z - oldZ);
-    const rise = this.heightAt(next.x, next.z) - this.heightAt(oldX, oldZ);
-    if (run > 1e-6 && Math.abs(rise) / run <= MAX_SLOPE) {
-      this.x = next.x;
-      this.z = next.z;
-      this.speed = run / dt;
-    } else {
-      this.speed = 0;
-    }
+    const dx = this.vx * dt;
+    const dz = this.vz * dt;
+    if (!this.tryMove(dx, dz)) this.slide(dx, dz);
+    this.speed = Math.hypot(this.x - oldX, this.z - oldZ) / dt;
     this.y = approach(this.y, this.heightAt(this.x, this.z), 18, dt);
 
     if (Math.hypot(input.x, input.y) > 0.05) {
       const turn = Math.atan2(wantX, wantZ) - this.yaw;
       this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-12 * dt));
     }
+  }
+
+  /** 물가나 비탈에 막히면 높이가 같은 쪽으로 미끄러지듯 따라간다. */
+  private slide(dx: number, dz: number): void {
+    const reach = 1;
+    const gx = this.heightAt(this.x + reach, this.z) - this.heightAt(this.x - reach, this.z);
+    const gz = this.heightAt(this.x, this.z + reach) - this.heightAt(this.x, this.z - reach);
+    const steep = Math.hypot(gx, gz);
+    if (steep < 1e-6) return;
+    const tx = -gz / steep;
+    const tz = gx / steep;
+    const along = dx * tx + dz * tz;
+    // 등고선이 휘어 있을 때 물 쪽으로 밀리지 않게 살짝 위쪽으로 붙인다.
+    const up = Math.abs(along) * 0.15;
+    if (this.tryMove(tx * along, tz * along)) return;
+    this.tryMove(tx * along + (gx / steep) * up, tz * along + (gz / steep) * up);
+  }
+
+  private tryMove(dx: number, dz: number): boolean {
+    const next = this.world.resolve(this.x + dx, this.z + dz, PLAYER_RADIUS);
+    const run = Math.hypot(next.x - this.x, next.z - this.z);
+    if (run < 1e-6) return false;
+    const height = this.heightAt(next.x, next.z);
+    const rise = Math.abs(height - this.heightAt(this.x, this.z));
+    if (height < WADE_LIMIT || rise / run > MAX_SLOPE) return false;
+    this.x = next.x;
+    this.z = next.z;
+    return true;
   }
 
   teleport(x: number, z: number): void {

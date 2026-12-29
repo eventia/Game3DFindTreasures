@@ -3,68 +3,39 @@ import { createRandom } from '../core/random';
 import { RETURN_POINT } from '../data/landmarks';
 import { Brush, Builder, FOLIAGE, SOLID } from '../models/Builder';
 import { hall, roof } from '../models/hanok';
-import { BRIDGES, BRIDGE_WIDTH, BUILDINGS, GATE_ARCHES, PALACE, ROADS, STREAM, TREES, heightAt } from './layout';
+import { createLand } from './LandView';
+import { BRIDGES, BRIDGE_WIDTH, BUILDINGS, GATE_ARCHES, PALACE, ROCKS, STREAM, TREES } from './layout';
+import { groundAt } from './terrain';
 
-/** layout.ts의 배치를 3D로 그린다. */
-export function createCity(): THREE.Group {
-  const city = new THREE.Group();
-  city.add(createGround(), createBuildings(), createMountains());
-  const builder = new Builder(80);
-  const b = new Brush(builder);
+/** 거리에 따라 끌 수 있는 덩어리. far보다 멀면 그리지 않는다. */
+export type Cullable = { object: THREE.Object3D; center: THREE.Vector3; radius: number; far: number };
+export type City = { root: THREE.Group; cullables: Cullable[] };
+
+/** layout.ts와 terrain.ts의 배치를 3D로 그린다. */
+export function createCity(treeDistance: number): City {
+  const root = new THREE.Group();
+  const cullables: Cullable[] = [];
+  const add = (group: THREE.Group, far: number) => {
+    for (const object of group.children) {
+      const mesh = object as THREE.Mesh | THREE.InstancedMesh;
+      if (!(mesh instanceof THREE.InstancedMesh)) mesh.geometry.computeBoundingSphere();
+      const { center, radius } = (mesh instanceof THREE.InstancedMesh ? mesh : mesh.geometry).boundingSphere!;
+      cullables.push({ object, center: center.clone(), radius, far });
+    }
+    root.add(group);
+  };
+  root.add(createLand());
+  add(createBuildings(), 900);
+
+  const detail = new Builder(110);
+  const b = new Brush(detail);
   palace(b);
   stream(b);
+  rocks(b);
   returnBooth(b);
-  const leaves = new Builder(110);
-  trees(new Brush(leaves));
-  city.add(builder.build(SOLID), leaves.build(FOLIAGE), createRoads(), createWater());
-  return city;
-}
-
-function lines(from: number, to: number, step: number, extra: readonly number[]): number[] {
-  const list = [...extra];
-  for (let v = from; v <= to; v += step) if (extra.every((e) => Math.abs(e - v) > 1)) list.push(v);
-  return list.sort((a, b) => a - b);
-}
-
-/** 청계천 벽이 수직이 되도록 물길 가장자리에 격자선을 맞춘 땅. */
-function createGround(): THREE.Mesh {
-  const random = createRandom(3);
-  const e = 0.01;
-  const n = STREAM.z - STREAM.halfWidth;
-  const s = STREAM.z + STREAM.halfWidth;
-  const xs = lines(-430, 430, 10, [
-    STREAM.x0 - e, STREAM.x0 + e, STREAM.x1 - e, STREAM.x1 + e,
-    ...BRIDGES.flatMap((x) => [-1, 1].flatMap((k) => [x + (k * BRIDGE_WIDTH) / 2 - e, x + (k * BRIDGE_WIDTH) / 2 + e])),
-  ]);
-  const zs = lines(-460, 0, 10, [n - e, n + e, s - e, s + e]);
-  const position: number[] = [];
-  const color: number[] = [];
-  const c = new THREE.Color();
-  for (let i = 0; i + 1 < xs.length; i++) {
-    for (let j = 0; j + 1 < zs.length; j++) {
-      const [x0, x1, z0, z1] = [xs[i]!, xs[i + 1]!, zs[j]!, zs[j + 1]!];
-      const p = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]].map(([x, z]) => [x!, heightAt(x!, z!), z!]);
-      for (const t of [[0, 1, 2], [0, 2, 3]] as const) {
-        const y = (p[t[0]]![1]! + p[t[1]]![1]! + p[t[2]]![1]!) / 3;
-        const x = (x0 + x1) / 2;
-        const z = (z0 + z1) / 2;
-        const inPalace = Math.abs(x - PALACE.x) < 56 && z < PALACE.z && z > PALACE.z - 86;
-        const tone = y < -0.1 ? '#bdb5a3' : y > 0.3 ? '#7dae67' : inPalace ? '#e0d2ae' : '#d6d0c1';
-        c.set(tone).offsetHSL(0, 0, (random() - 0.5) * 0.02);
-        for (const k of t) {
-          position.push(...p[k]!);
-          color.push(c.r, c.g, c.b);
-        }
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, SOLID);
-  mesh.receiveShadow = true;
-  return mesh;
+  root.add(detail.build(SOLID));
+  add(createTrees(), treeDistance);
+  return { root, cullables };
 }
 
 function windowTexture(): THREE.CanvasTexture {
@@ -86,24 +57,33 @@ function windowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/** 옆면에는 창문을, 윗면에는 무늬의 흰 구석을 입혀 재질 하나로 그리는 상자. */
+function buildingBox(): THREE.BoxGeometry {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const uv = box.getAttribute('uv');
+  const normal = box.getAttribute('normal');
+  for (let i = 0; i < uv.count; i++) if (Math.abs(normal.getY(i)) > 0.5) uv.setXY(i, 0.01, 0.005);
+  box.clearGroups();
+  return box;
+}
+
 function createBuildings(): THREE.Group {
   const group = new THREE.Group();
-  const wall = new THREE.MeshLambertMaterial({ map: windowTexture() });
-  const top = new THREE.MeshLambertMaterial();
+  const material = new THREE.MeshLambertMaterial({ map: windowTexture() });
   const palette = ['#f0e3cf', '#e8d3bd', '#dfe4e6', '#f3ece0', '#d9c4b2', '#c9d5da', '#efd9c0', '#e6ddd0'];
   // 구역별로 나눠 화면 밖 건물은 건너뛴다.
   const zones = new Map<string, (typeof BUILDINGS)[number][]>();
   for (const b of BUILDINGS) {
-    const key = `${Math.floor(b.x / 110)},${Math.floor(b.z / 110)}`;
+    const key = `${Math.floor(b.x / 180)},${Math.floor(b.z / 180)}`;
     const zone = zones.get(key);
     if (zone) zone.push(b);
     else zones.set(key, [b]);
   }
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
-  const box = new THREE.BoxGeometry(1, 1, 1);
+  const box = buildingBox();
   for (const zone of zones.values()) {
-    const mesh = new THREE.InstancedMesh(box, [wall, wall, top, top, wall, wall], zone.length);
+    const mesh = new THREE.InstancedMesh(box, material, zone.length);
     zone.forEach((b, i) => {
       matrix.makeScale(b.w, b.h, b.d).setPosition(b.x, b.h / 2, b.z);
       mesh.setMatrixAt(i, matrix);
@@ -114,51 +94,6 @@ function createBuildings(): THREE.Group {
     group.add(mesh);
   }
   return group;
-}
-
-function createMountains(): THREE.Group {
-  const random = createRandom(9);
-  const builder = new Builder();
-  const b = new Brush(builder);
-  for (let i = 0; i < 26; i++) {
-    const north = 1 - Math.abs(i - 12) / 13;
-    b.at(-620 + i * 50, 0, -560 - random() * 90, [0, random() * 3, 0]).cylinder(
-      0, 80 + random() * 45, 45 + random() * 45 + north * 70, i % 2 ? '#7f9f88' : '#8caa8f', 0, -4, 0, 6,
-    );
-  }
-  const group = builder.build(SOLID);
-  for (const m of group.children) m.castShadow = m.receiveShadow = false;
-  return group;
-}
-
-function createRoads(): THREE.Group {
-  const builder = new Builder();
-  const b = new Brush(builder);
-  ROADS.forEach((r, i) => {
-    const alongX = r.z0 === r.z1;
-    const length = alongX ? r.x1 - r.x0 : r.z1 - r.z0;
-    // 교차로에서 겹치는 면이 깜빡이지 않도록 도로마다 높이를 조금씩 다르게 한다.
-    const y = 0.02 + i * 0.006;
-    const road = b.at((r.x0 + r.x1) / 2, y, (r.z0 + r.z1) / 2, [0, alongX ? Math.PI / 2 : 0, 0]);
-    const plane = (w: number, d: number, z: number, h: number, color: string) =>
-      road.at(0, h, z, [-Math.PI / 2, 0, 0]).shape(new THREE.PlaneGeometry(w, d), color);
-    plane(r.width, length, 0, 0, '#73777e');
-    for (let z = -length / 2 + 4; z < length / 2 - 3; z += 10) plane(0.3, 4, z, 0.075, '#efeadb');
-  });
-  const group = builder.build(SOLID);
-  for (const m of group.children) m.castShadow = false;
-  return group;
-}
-
-function createWater(): THREE.Mesh {
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(STREAM.x1 - STREAM.x0, STREAM.halfWidth * 2),
-    new THREE.MeshLambertMaterial({ color: '#58b7d8' }),
-  );
-  water.rotation.x = -Math.PI / 2;
-  water.position.set((STREAM.x0 + STREAM.x1) / 2, STREAM.water, STREAM.z);
-  water.receiveShadow = true;
-  return water;
 }
 
 function palace(b: Brush): void {
@@ -227,21 +162,48 @@ function stream(b: Brush): void {
     b.ball(0.5 + random() * 0.6, '#aaa491', x + random() * 4, STREAM.water, STREAM.z + (random() - 0.5) * 7, 0);
 }
 
-function trees(b: Brush): void {
+const GREENS = ['#5f9c57', '#74ad5c', '#4f8d5a', '#8bb65f'];
+const YELLOWS = ['#e0b04a', '#d8a23c', '#e8bd58'];
+
+function treeTemplate(kind: 'round' | 'cone', color: string): Builder {
+  const builder = new Builder();
+  const g = new Brush(builder);
+  g.cylinder(0.18, 0.28, 1.8, '#7a5a3c', 0, 0, 0, 5);
+  if (kind === 'round') {
+    g.ball(1.5, color, 0, 2.8, 0, 0);
+    g.ball(1.1, color, 0.6, 3.8, 0.2, 0);
+  } else {
+    g.cylinder(0, 1.6, 2.4, color, 0, 1.3, 0, 6);
+    g.cylinder(0, 1.2, 2.1, color, 0, 2.7, 0, 6);
+  }
+  return builder;
+}
+
+function createTrees(): THREE.Group {
   const random = createRandom(41);
-  const greens = ['#5f9c57', '#74ad5c', '#4f8d5a', '#8bb65f'];
-  const yellows = ['#e0b04a', '#d8a23c', '#e8bd58'];
+  const templates = new Map<string, Builder>();
+  const leaves = new Builder(110);
+  const matrix = new THREE.Matrix4();
+  const turn = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
   for (const t of TREES) {
-    const g = b.at(t.x, heightAt(t.x, t.z) - 0.1, t.z, [0, random() * 6, 0], [t.scale, t.scale, t.scale]);
-    const color = t.ginkgo ? yellows[Math.floor(random() * 3)]! : greens[Math.floor(random() * 4)]!;
-    g.cylinder(0.18, 0.28, 1.8, '#7a5a3c', 0, 0, 0, 5);
-    if (t.kind === 'round') {
-      g.ball(1.5, color, 0, 2.8, 0, 0);
-      g.ball(1.1, color, 0.6, 3.8, 0.2, 0);
-    } else {
-      g.cylinder(0, 1.6, 2.4, color, 0, 1.3, 0, 6);
-      g.cylinder(0, 1.2, 2.1, color, 0, 2.7, 0, 6);
-    }
+    const colors = t.ginkgo ? YELLOWS : GREENS;
+    const color = colors[Math.floor(random() * colors.length)]!;
+    const key = t.kind + color;
+    let template = templates.get(key);
+    if (!template) templates.set(key, (template = treeTemplate(t.kind, color)));
+    turn.setFromAxisAngle(up, random() * 6);
+    matrix.compose(new THREE.Vector3(t.x, groundAt(t.x, t.z) - 0.15, t.z), turn, new THREE.Vector3(t.scale, t.scale, t.scale));
+    leaves.stamp(template, matrix);
+  }
+  return leaves.build(FOLIAGE);
+}
+
+function rocks(b: Brush): void {
+  const random = createRandom(53);
+  for (const r of ROCKS) {
+    const g = b.at(r.x, groundAt(r.x, r.z), r.z, [random(), random() * 6, random() * 0.4]);
+    g.ball(r.r, random() > 0.5 ? '#c6c1b4' : '#b8b2a5', 0, 0, 0, 0);
   }
 }
 

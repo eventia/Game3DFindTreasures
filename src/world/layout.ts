@@ -1,17 +1,21 @@
 /**
- * 시험판 구역(광화문~청계천)의 배치 데이터. +x 동쪽, +z 남쪽, 단위 m.
- * 화면 표시(CityView)와 충돌(Collision)이 모두 이 파일을 기준으로 한다.
+ * 도시의 배치 데이터. +x 동쪽, +z 남쪽, 단위 m. 땅의 모양은 terrain.ts에 있다.
+ * 화면 표시(CityView, LandView)와 충돌(Collision)이 모두 이 파일을 기준으로 한다.
  */
 import { createRandom } from '../core/random';
 import type { Collider } from '../player/Collision';
 import { RETURN_POINT } from '../data/landmarks';
+import {
+  BOUNDS, BRIDGES, BRIDGE_WIDTH, distanceToPath, groundAt, heightAt, INWANG, NAMSAN, RIVER_BRIDGES,
+  riverHalfWidth, riverZ, shoreDistance, SPANS, spanAt, STREAM, TRAILS, YEOUIDO, type Path,
+} from './terrain';
 
-export type Road = { x0: number; z0: number; x1: number; z1: number; width: number };
+export { BOUNDS, BRIDGES, BRIDGE_WIDTH, STREAM, heightAt };
+
+export type Road = { path: Path; width: number };
 export type Building = { x: number; z: number; w: number; h: number; d: number; tint: number };
 export type Tree = { x: number; z: number; scale: number; kind: 'round' | 'cone'; ginkgo: boolean };
-
-/** 플레이어가 돌아다닐 수 있는 범위. */
-export const BOUNDS = { minX: -212, maxX: 212, minZ: -345, maxZ: -151 } as const;
+export type Rock = { x: number; z: number; r: number };
 
 export const PALACE = { x: -130, z: -275, gateWidth: 36, gateDepth: 11, gateHeight: 9, wallHeight: 4.2 } as const;
 /** 광화문의 세 문. x는 문 중심, r은 아치 반지름. */
@@ -21,60 +25,107 @@ export const GATE_ARCHES = [
   { x: 9.72, r: 2.52 },
 ] as const;
 
-export const STREAM = { x0: -110, x1: 212, z: -185, halfWidth: 5, depth: 2.5, water: -1.7 } as const;
-export const BRIDGES = [-60, 20, 110, 180] as const;
-export const BRIDGE_WIDTH = 8;
+/** 앞으로 명소가 들어설 자리. 지금은 건물 없이 공원으로 비워 둔다. */
+export const RESERVED = [
+  { id: 'sungnyemun', x: -174, z: -90, r: 22 },
+  { id: 'museum', x: -62, z: 104, r: 44 },
+  { id: 'ddp', x: 268, z: -187, r: 38 },
+  { id: 'forest', x: 285, z: 55, r: 60 },
+  { id: 'bongeunsa', x: 250, z: 325, r: 44 },
+  { id: 'jamsil', x: 460, z: 305, r: 58 },
+] as const;
+
+const line = (width: number, ...path: [number, number][]): Road => ({ path, width });
+/** 강가를 따라가는 길. side -1은 북쪽, 1은 남쪽. */
+const riverside = (side: -1 | 1): [number, number][] =>
+  Array.from({ length: 31 }, (_, i) => {
+    const x = -600 + i * 40;
+    return [x, riverZ(x) + side * (riverHalfWidth(x) + 24)];
+  });
 
 export const ROADS: readonly Road[] = [
-  { x0: -130, z0: -262, x1: -130, z1: -160, width: 16 },
-  { x0: -330, z0: -215, x1: 330, z1: -215, width: 12 },
-  { x0: -330, z0: -160, x1: 330, z1: -160, width: 9 },
-  ...BRIDGES.map((x) => ({ x0: x, z0: -209, x1: x, z1: -160, width: 7 })),
-  { x0: 20, z0: -345, x1: 20, z1: -215, width: 8 },
-  { x0: 110, z0: -345, x1: 110, z1: -215, width: 8 },
+  line(12, [-600, -215], [600, -215]), // 종로
+  line(9, [-600, -160], [600, -160]),
+  line(16, [PALACE.x, -262], [PALACE.x, -160]), // 세종대로
+  line(14, [PALACE.x, -164], [-146, -118], [-142, -62], [-120, 60]),
+  line(11, [-600, 60], [200, 60]),
+  line(10, [200, -160], [200, 150]),
+  line(12, [-380, -160], [-380, 460]),
+  line(13, [60, 60], [60, 460]),
+  line(12, [370, -345], [370, 460]),
+  line(9, [-250, -160], [-250, 125]),
+  line(9, [-160, 285], [-160, 460]),
+  line(10, [180, 285], [180, 460]),
+  line(9, [470, -345], [470, 105]),
+  { path: riverside(-1), width: 10 }, // 강변북로
+  { path: riverside(1), width: 10 }, // 올림픽대로
+  line(14, [-600, 380], [600, 380]),
+  ...BRIDGES.map((x) => line(7, [x, -209], [x, -160])),
+  line(8, [20, -345], [20, -215]),
+  line(8, [110, -345], [110, -215]),
+  line(8, [250, -345], [250, -215]),
 ];
 
-const hill = (x: number, z: number, cx: number, cz: number, height: number, radius: number) =>
-  height * Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / radius ** 2);
+const LATTICE = 19;
 
-/** 땅 높이. 청계천 물길은 땅이 꺼져 있고 다리 위는 길과 같은 높이다. */
-export function heightAt(x: number, z: number): number {
-  const inStream = x > STREAM.x0 && x < STREAM.x1 && Math.abs(z - STREAM.z) < STREAM.halfWidth;
-  if (inStream) return BRIDGES.some((b) => Math.abs(x - b) <= BRIDGE_WIDTH / 2) ? 0 : -STREAM.depth;
-  const h = hill(x, z, 30, -55, 58, 50) + hill(x, z, -345, -345, 78, 60) - 1.2;
-  return Math.max(0, h);
-}
-
-function distanceToRoad(x: number, z: number, r: Road): number {
-  const dx = Math.max(Math.min(r.x0, r.x1) - x, 0, x - Math.max(r.x0, r.x1));
-  const dz = Math.max(Math.min(r.z0, r.z1) - z, 0, z - Math.max(r.z0, r.z1));
-  return Math.hypot(dx, dz);
+function canBuild(x: number, z: number, margin: number): boolean {
+  if (Math.abs(x - PALACE.x) < 60 + margin && z < -246 + margin && z > -366 - margin) return false;
+  if (x > STREAM.x0 - 14 && x < STREAM.x1 + 8 + margin && Math.abs(z - STREAM.z) < 14 + margin) return false;
+  if (shoreDistance(x, z) < 34 + margin) return false; // 강변 공원과 도로
+  if (groundAt(x, z) !== 0 || Math.hypot(x - NAMSAN.x, z - NAMSAN.z) < 101 + margin) return false;
+  if (Math.hypot(x - INWANG.x, z - INWANG.z) < 154 + margin) return false;
+  if (RESERVED.some((r) => Math.hypot(x - r.x, z - r.z) < r.r + margin)) return false;
+  return ROADS.every((r) => distanceToPath(x, z, r.path) >= r.width / 2 + 3 + margin);
 }
 
 function createBuildings(): Building[] {
-  const random = createRandom(11);
   const list: Building[] = [];
-  for (let gx = -322; gx <= 322; gx += 19) {
-    for (let gz = -430; gz <= -70; gz += 19) {
-      const x = gx + (random() - 0.5) * 3;
-      const z = gz + (random() - 0.5) * 3;
-      const w = 10 + random() * 4.5;
-      const d = 10 + random() * 4.5;
-      const h = 8 + random() ** 2 * 30;
-      const tint = random();
-      if (random() < 0.08) continue;
-      const margin = Math.max(w, d) / 2;
-      const nearPalace = Math.abs(x - PALACE.x) < 60 + margin && z < -246 + margin && z > -366 - margin;
-      const nearStream = x > STREAM.x0 - 14 && Math.abs(z - STREAM.z) < 14 + margin;
-      const nearRoad = ROADS.some((r) => distanceToRoad(x, z, r) < r.width / 2 + 3 + margin);
-      if (nearPalace || nearStream || nearRoad || heightAt(x, z) > 0) continue;
-      list.push({ x, z, w, h, d, tint });
+  const fill = (seed: number, include: (gx: number, gz: number) => boolean) => {
+    const random = createRandom(seed);
+    for (let gx = -322 - LATTICE * 16; gx <= 626; gx += LATTICE) {
+      for (let gz = -430; gz <= 480; gz += LATTICE) {
+        if (!include(gx, gz)) continue;
+        const x = gx + (random() - 0.5) * 3;
+        const z = gz + (random() - 0.5) * 3;
+        const w = 10 + random() * 4.5;
+        const d = 10 + random() * 4.5;
+        // 강남은 건물이 높다.
+        const tall = z > 270 && x > 80 ? 1.6 : 1;
+        const h = 8 + random() ** 2 * 30 * tall;
+        const tint = random();
+        if (random() < 0.08 || !canBuild(x, z, Math.max(w, d) / 2)) continue;
+        list.push({ x, z, w, h, d, tint });
+      }
     }
-  }
+  };
+  const downtown = (gx: number, gz: number) => Math.abs(gx) <= 322 && gz <= -70;
+  fill(11, downtown);
+  fill(12, (gx, gz) => !downtown(gx, gz));
   return list;
 }
 
 export const BUILDINGS: readonly Building[] = createBuildings();
+
+const onTrail = (x: number, z: number, gap: number) => TRAILS.some((t) => distanceToPath(x, z, t) < gap);
+const onRoad = (x: number, z: number, gap: number) => ROADS.some((r) => distanceToPath(x, z, r.path) < r.width / 2 + gap);
+
+function createRocks(): Rock[] {
+  const random = createRandom(29);
+  const list: Rock[] = [];
+  // 바위산인 인왕산의 꼭대기 둘레
+  for (let i = 0; i < 80 && list.length < 26; i++) {
+    const a = random() * Math.PI * 2;
+    const distance = 18 + random() * 48;
+    const r = 2 + random() * 4;
+    const x = INWANG.x + Math.cos(a) * distance;
+    const z = INWANG.z + Math.sin(a) * distance;
+    if (onTrail(x, z, r + 3) || list.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 2)) continue;
+    list.push({ x, z, r });
+  }
+  return list;
+}
+
+export const ROCKS: readonly Rock[] = createRocks();
 
 function createTrees(): Tree[] {
   const random = createRandom(23);
@@ -91,12 +142,49 @@ function createTrees(): Tree[] {
   }
   // 궁궐 안
   for (let i = 0; i < 10; i++) add(PALACE.x + (i % 2 ? 1 : -1) * (47 + random() * 6), -284 - i * 5.5, 1.3);
-  // 남산과 인왕산 자락
-  for (let i = 0; i < 900 && list.length < 330; i++) {
-    const south = random() > 0.35;
-    const x = south ? 30 + (random() - 0.5) * 190 : -345 + random() * 150;
-    const z = south ? -55 - random() * 95 : -400 + random() * 150;
-    if (heightAt(x, z) > 1.5) add(x, z, 1.4 + random());
+
+  const inTheWay = (x: number, z: number) =>
+    onTrail(x, z, 4) || onRoad(x, z, 2) || spanAt(x, z) !== null || ROCKS.some((r) => Math.hypot(r.x - x, r.z - z) < r.r + 1.5);
+  const scatter = (count: number, size: number, place: () => [number, number], ok: (x: number, z: number) => boolean) => {
+    for (let i = 0, made = 0; i < count * 6 && made < count; i++) {
+      const [x, z] = place();
+      if (inTheWay(x, z) || !ok(x, z)) continue;
+      add(x, z, size + random() * 0.9);
+      made++;
+    }
+  };
+  const around = (cx: number, cz: number, inner: number, outer: number) => (): [number, number] => {
+    const a = random() * Math.PI * 2;
+    const r = Math.sqrt(inner ** 2 + random() * (outer ** 2 - inner ** 2));
+    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+  };
+  scatter(280, 1.4, around(NAMSAN.x, NAMSAN.z, 24, 97), (x, z) => groundAt(x, z) > 0.5);
+  scatter(300, 1.4, around(INWANG.x, INWANG.z, 40, 150), (x, z) => groundAt(x, z) > 0.5 && z > BOUNDS.minZ - 40);
+  // 강변 공원: 물가와 강변도로 사이
+  scatter(210, 0.9, () => [(random() - 0.5) * 1120, 90 + random() * 210], (x, z) => {
+    const d = Math.abs(z - riverZ(x)) - riverHalfWidth(x);
+    return d > 4 && d < 17 && groundAt(x, z) === 0;
+  });
+  scatter(34, 1, around(YEOUIDO.x, YEOUIDO.z, 0, 70), (x, z) => groundAt(x, z) === 0 && Math.abs(z - YEOUIDO.z) < YEOUIDO.rz);
+  // 명소가 들어설 자리의 둘레와 서울숲
+  for (const r of RESERVED) {
+    if (r.id === 'forest') scatter(90, 1.2, around(r.x, r.z, 0, r.r - 3), () => true);
+    else scatter(Math.round(r.r / 3), 1.1, around(r.x, r.z, r.r * 0.8, r.r - 2), (x, z) => x > STREAM.x1 + 6 || z > -170);
+  }
+  // 큰길 가로수
+  for (const road of [ROADS[4]!, ROADS[6]!, ROADS[7]!, ROADS[8]!, ROADS[15]!]) {
+    const [from, to] = [road.path[0]!, road.path[road.path.length - 1]!];
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const ux = (to[0] - from[0]) / length;
+    const uz = (to[1] - from[1]) / length;
+    for (let t = 10; t < length; t += 24) {
+      for (const s of [-1, 1]) {
+        const x = from[0] + ux * t - uz * s * (road.width / 2 + 1.6);
+        const z = from[1] + uz * t + ux * s * (road.width / 2 + 1.6);
+        if (onRoad(x, z, 1) || shoreDistance(x, z) < 20 || groundAt(x, z) !== 0 || z < -150) continue;
+        add(x, z, 0.95);
+      }
+    }
   }
   return list;
 }
@@ -110,7 +198,12 @@ function createColliders(): Collider[] {
   const circle = (x: number, z: number, r: number, h: number) => list.push({ kind: 'circle', x, z, r, h });
 
   for (const b of BUILDINGS) box(b.x, b.z, b.w, b.d, b.h);
-  for (const t of TREES) circle(t.x, t.z, 0.28 * t.scale, 1.4 * t.scale);
+  for (const t of TREES) circle(t.x, t.z, 0.28 * t.scale, groundAt(t.x, t.z) + 1.4 * t.scale);
+  for (const r of ROCKS) circle(r.x, r.z, r.r * 0.92, groundAt(r.x, r.z) + r.r * 0.7);
+  // 한강 다리 난간
+  for (const span of SPANS)
+    for (const side of [-1, 1])
+      box(span.x + side * (span.width / 2 - 0.2), (span.z0 + span.z1) / 2, 0.4, span.z1 - span.z0, 0.9);
 
   // 광화문: 아치 사이의 벽만 막는다.
   const half = PALACE.gateWidth / 2;
@@ -146,9 +239,14 @@ function createColliders(): Collider[] {
 
 export const COLLIDERS: readonly Collider[] = createColliders();
 
-/** 힌트와 정보 카드에 쓰는 동네 이름. */
+/** 힌트와 정보 카드, 화면 왼쪽 위에 쓰는 동네 이름. */
 export function areaName(x: number, z: number): string {
   const { x: px, z: pz } = PALACE;
+  if (Math.hypot(x - NAMSAN.x, z - NAMSAN.z) < 92) return '남산';
+  if (Math.hypot(x - INWANG.x, z - INWANG.z) < 150) return '인왕산';
+  if (z > -150) return southName(x, z);
+  if (x < -212) return '서대문 근처';
+  if (x > 222) return '동대문 근처';
   if (Math.abs(x - px) < 55 && z < pz - PALACE.gateDepth / 2) return '경복궁 안';
   if (Math.abs(x - px) < 25 && z < -222) return '광화문 앞';
   if (Math.abs(z - -215) <= 9) return x < px ? '광화문 네거리 서쪽 큰길' : x < 50 ? '종로 서쪽 큰길' : '종로 동쪽 큰길';
@@ -160,4 +258,14 @@ export function areaName(x: number, z: number): string {
   if (x < STREAM.x0) return '세종대로 서쪽 골목';
   const side = z < STREAM.z ? '북쪽' : '남쪽';
   return `청계천 ${x < 50 ? '서쪽' : '동쪽'} 구간, 물길 ${side}`;
+}
+
+function southName(x: number, z: number): string {
+  if (Math.hypot((x - YEOUIDO.x) / YEOUIDO.rx, (z - YEOUIDO.z) / YEOUIDO.rz) < 1) return '여의도';
+  const span = spanAt(x, z);
+  if (span) return RIVER_BRIDGES.find((b) => b.x === span.x)!.name;
+  const north = z < riverZ(x);
+  if (shoreDistance(x, z) < 30) return north ? '한강 북쪽 강변' : '한강 남쪽 강변';
+  if (north) return x < -200 ? '마포' : x < 130 ? (z < 0 ? '서울역 근처' : '용산') : x < 350 ? '성동' : '광진';
+  return x < -150 ? '영등포' : x < 130 ? '반포' : x < 345 ? '강남' : '잠실';
 }

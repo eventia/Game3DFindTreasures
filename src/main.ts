@@ -362,7 +362,7 @@ class Game {
           ? `${signalName(state.locked.signal)}: ${this.hintText(state.locked)}`
           : `목표: ${signalName(state.locked.signal)}의 국보를 찾으세요`
         : '목표: 광화문 앞 반환소에 국보를 돌려주세요';
-    this.hud.setPlace(near.d < 25 ? near.l.name : '서울 도심', goal);
+    this.hud.setPlace(near.d < 0 ? near.l.name : areaName(player.x, player.z), goal);
     this.hud.setHintOffer(this.hints.available);
     this.hud.setCounts(`${state.returned.length} / ${state.treasures.length}`, `${state.bag.length} / ${BAG_CAPACITY}`);
     if (state.reachable(player)) {

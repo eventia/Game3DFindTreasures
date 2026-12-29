@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createTreasure } from '../models/treasures';
-import { createCity } from './CityView';
+import { createCity, type Cullable } from './CityView';
 
 const SUN = new THREE.Vector3(55, 85, 50);
 
@@ -10,6 +10,7 @@ export class Stage {
   readonly scene = new THREE.Scene();
   private readonly sun = new THREE.DirectionalLight('#fff1d6', 2.7);
   private readonly shadowTexel: number;
+  private readonly cullables: Cullable[];
   private preview: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; model: THREE.Group } | null = null;
 
   constructor(canvas: HTMLCanvasElement, mobile: boolean) {
@@ -19,7 +20,7 @@ export class Stage {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene.background = skyTexture();
-    this.scene.fog = new THREE.Fog('#cfe3e8', 140, 900);
+    this.scene.fog = new THREE.Fog('#cfe3e8', mobile ? 110 : 160, mobile ? 720 : 950);
     this.scene.add(new THREE.HemisphereLight('#dcecff', '#b7a98c', 1.7));
     const reach = mobile ? 40 : 80;
     const size = mobile ? 1024 : 2048;
@@ -32,7 +33,9 @@ export class Stage {
     c.near = 1;
     c.far = 260;
     this.sun.shadow.normalBias = 0.12;
-    this.scene.add(this.sun, this.sun.target, createCity());
+    const city = createCity(mobile ? 190 : 320);
+    this.cullables = city.cullables;
+    this.scene.add(this.sun, this.sun.target, city.root);
   }
 
   resize(camera: THREE.PerspectiveCamera): void {
@@ -53,6 +56,8 @@ export class Stage {
   }
 
   render(camera: THREE.Camera): void {
+    // 멀리 있는 나무와 건물 묶음은 그리지 않는다.
+    for (const c of this.cullables) c.object.visible = c.center.distanceTo(camera.position) - c.radius < c.far;
     this.renderer.render(this.scene, camera);
   }
 

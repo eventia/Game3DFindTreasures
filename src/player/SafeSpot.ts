@@ -1,3 +1,4 @@
+import { WADE_LIMIT } from '../world/terrain';
 import type { CollisionWorld } from './Collision';
 import { PLAYER_RADIUS, type Player } from './Player';
 
@@ -20,7 +21,7 @@ export class SafeSpot {
 
   isSafe(x: number, z: number): boolean {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
-    return this.heightAt(x, z) > -0.5 && !this.world.blocked(x, z, PLAYER_RADIUS - TOLERANCE);
+    return this.heightAt(x, z) >= WADE_LIMIT - 0.1 && !this.world.blocked(x, z, PLAYER_RADIUS - TOLERANCE);
   }
 
   /** 되돌렸으면 true. */
