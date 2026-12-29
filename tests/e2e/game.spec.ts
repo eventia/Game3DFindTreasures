@@ -61,8 +61,13 @@ test('국보 두 점을 찾아 돌려주면 시험판이 끝난다', async ({ pa
     await page.locator('#card-button').click();
     await expect(page.locator('#card')).toBeHidden();
   }
-  await expect(page.locator('#signal')).toHaveText('남은 신호 없음');
+  // 모두 주우면 탐지기가 반환소까지의 거리를 보여준다.
+  await expect(page.locator('#signal')).toHaveText('반환소까지');
+  const toBooth = Math.hypot(spots[1]!.x - 1.5 + 112, spots[1]!.z + 244);
+  await expect.poll(async () => Math.abs(Number(await page.locator('#distance').textContent()) - toBooth)).toBeLessThan(2);
+  await page.screenshot({ path: info.outputPath('5-go-back.png') });
   await goTo(page, -112, -241.5);
+  await expect(page.locator('#distance')).toHaveText(/^[23]$/);
   await expect(page.locator('#prompt')).toHaveText(/돌려주기/);
   await use();
   await expect(page.locator('#count-returned')).toHaveText('1 / 2');
@@ -126,4 +131,23 @@ test('일시정지하면 멈추고, 신호를 바꿀 수 있다', async ({ page 
   expect(await position(page)).toEqual(before);
   await page.locator('#resume-button').click();
   await expect(page.locator('#pause')).toBeHidden();
+});
+
+test('fps 표시를 메뉴에서 켤 수 있고 노치에 가려지지 않는다', async ({ page }, info) => {
+  const notch = 59;
+  if (info.project.name === 'mobile') {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: 21 } });
+  }
+  await page.goto('./?test');
+  await start(page);
+  await expect(page.locator('#perf')).toBeHidden();
+  if (info.project.name === 'mobile') await page.locator('#pause-button').click();
+  else await page.evaluate(() => document.exitPointerLock());
+  await page.locator('#show-perf').check();
+  await page.screenshot({ path: info.outputPath('pause.png') });
+  await page.locator('#resume-button').click();
+  await expect(page.locator('#perf')).toHaveText(/fps \d+/);
+  if (info.project.name === 'mobile') expect((await page.locator('#perf').boundingBox())!.x).toBeGreaterThan(notch);
+  await page.screenshot({ path: info.outputPath('perf.png') });
 });

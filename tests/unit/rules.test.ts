@@ -57,8 +57,39 @@ describe('게임 규칙', () => {
     for (let i = 0; i < 4; i++) g.pickUp(at(i * 100));
     expect(g.bag).toHaveLength(BAG_CAPACITY);
     expect(g.pickUp(at(300))).toBeNull();
-    g.returnOne();
+    g.returnOne(at(0));
     expect(g.pickUp(at(300))?.id).toBe('t4');
+  });
+  it('국보를 다 주우면 반환소를 가리킨다', () => {
+    const g = new GameState(placed(2));
+    g.lockNearest(at(0));
+    g.pickUp(at(0));
+    expect(g.lockedId).toBe('t2');
+    g.pickUp(at(100));
+    expect(g.lockedId).toBeNull();
+  });
+  it('가방이 가득 차면 반환소를 가리키고, 비우면 다음 국보를 가리킨다', () => {
+    const g = new GameState(placed(5));
+    g.lockedId = 't5';
+    for (let i = 0; i < 3; i++) g.pickUp(at(i * 100));
+    expect(g.lockedId).toBeNull();
+    g.returnOne(at(0));
+    g.returnOne(at(0));
+    expect(g.lockedId).toBeNull();
+    g.returnOne(at(0));
+    expect(g.lockedId).toBe('t4');
+  });
+  it('가방에 국보가 있을 때만 신호 바꾸기로 반환소를 고를 수 있다', () => {
+    const g = new GameState(placed(2));
+    g.lockNearest(at(100));
+    g.cycleSignal();
+    expect(g.lockedId).toBe('t1');
+    g.pickUp(at(0));
+    expect(g.lockedId).toBe('t2');
+    g.cycleSignal();
+    expect(g.lockedId).toBeNull();
+    g.cycleSignal();
+    expect(g.lockedId).toBe('t2');
   });
   it('모두 돌려주면 완료된다', () => {
     const g = new GameState(placed(2));
@@ -66,10 +97,10 @@ describe('게임 규칙', () => {
     g.pickUp(at(100));
     expect(g.lockedId).toBeNull();
     expect(g.cycleSignal()).toBe(false);
-    expect(g.returnOne()).toBe('t1');
+    expect(g.returnOne(at(0))).toBe('t1');
     expect(g.complete).toBe(false);
-    expect(g.returnOne()).toBe('t2');
-    expect(g.returnOne()).toBeNull();
+    expect(g.returnOne(at(0))).toBe('t2');
+    expect(g.returnOne(at(0))).toBeNull();
     expect(g.complete).toBe(true);
   });
 });

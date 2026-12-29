@@ -43,12 +43,13 @@ export class Hud {
     setText(this.bag, bag);
   }
 
-  setDetector(signal: number | null, distance: number, level: DetectorLevel): void {
+  /** 가리키는 곳의 이름과 거리. distance가 null이면 가리킬 곳이 없다. */
+  setDetector(title: string, distance: number | null, level: DetectorLevel): void {
     this.detector.dataset.level = String(level);
-    this.detector.classList.toggle('idle', signal === null);
-    setText(this.signal, signal === null ? '남은 신호 없음' : `신호 ${String(signal).padStart(2, '0')}`);
-    setText(this.distance, signal === null ? '-' : String(Math.round(distance)));
-    setText(this.level, signal === null ? '반환소로 가세요' : LEVEL_NAMES[level]);
+    this.detector.classList.toggle('idle', distance === null);
+    setText(this.signal, title);
+    setText(this.distance, distance === null ? '-' : String(Math.round(distance)));
+    setText(this.level, distance === null ? '모두 반환했습니다' : LEVEL_NAMES[level]);
   }
 
   /** null이면 감춘다. label은 터치 버튼에 쓰는 짧은 말이다. */

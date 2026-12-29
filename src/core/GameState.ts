@@ -10,6 +10,7 @@ export type PlacedTreasure = { id: string; signal: number; position: Point3 };
 export class GameState {
   readonly bag: string[] = [];
   readonly returned: string[] = [];
+  /** 탐지기가 가리키는 국보. null이면 국보 대신 반환소를 가리킨다. */
   lockedId: string | null = null;
   playSeconds = 0;
 
@@ -47,13 +48,14 @@ export class GameState {
     this.lockedId = best?.id ?? null;
   }
 
-  /** 다음 번호의 신호로 바꾼다. 바뀌었으면 true. */
+  /** 다음 신호로 바꾼다. 가방에 국보가 있으면 반환소도 차례에 들어간다. 바뀌었으면 true. */
   cycleSignal(): boolean {
-    const list = this.remaining;
+    const list: (string | null)[] = this.remaining.map((t) => t.id);
+    if (this.bag.length > 0) list.push(null);
     if (list.length === 0) return false;
-    const next = list[(list.findIndex((t) => t.id === this.lockedId) + 1) % list.length]!;
-    const changed = next.id !== this.lockedId;
-    this.lockedId = next.id;
+    const next = list[(list.indexOf(this.lockedId) + 1) % list.length]!;
+    const changed = next !== this.lockedId;
+    this.lockedId = next;
     return changed;
   }
 
@@ -76,15 +78,18 @@ export class GameState {
     const treasure = this.reachable(player);
     if (!treasure) return null;
     this.bag.push(treasure.id);
-    if (this.lockedId === treasure.id) this.lockNearest(player);
+    if (this.bagFull) this.lockedId = null;
+    else if (this.lockedId === treasure.id) this.lockNearest(player);
     return treasure;
   }
 
   /** 가방에 먼저 넣은 국보부터 하나씩 돌려준다. */
-  returnOne(): string | null {
+  returnOne(player: Point3): string | null {
     const id = this.bag.shift();
     if (id === undefined) return null;
     this.returned.push(id);
+    // 다 돌려주면 반환소 안내를 끝내고 다음 국보를 찾게 한다.
+    if (this.bag.length === 0 && this.lockedId === null) this.lockNearest(player);
     return id;
   }
 }

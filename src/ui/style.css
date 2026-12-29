@@ -103,8 +103,10 @@ dt { color: #596078; }
 dd { margin: 0; }
 .box { background: #1b2438; border-radius: 16px; padding: clamp(18px, 5vh, 36px); width: min(400px, 94vw); display: grid; gap: 14px; }
 .box label { display: grid; gap: 4px; }
+.box label.check { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
+.box .check input { width: 22px; height: 22px; }
 .box input { width: 100%; accent-color: var(--gold); }
 #rotate { display: none; }
 @media (orientation: portrait) { .touch #rotate { display: grid; place-items: center; position: fixed; inset: 0; background: #11182a; font-size: 1.2rem; font-weight: 700; z-index: 5; } }
-#perf { position: fixed; left: 8px; top: 92px; z-index: 6; background: rgb(0 0 0 / 70%); color: #9dffb0; padding: 6px 10px; font: 12px/1.5 monospace; pointer-events: none; }
+#perf { position: fixed; left: calc(20px + env(safe-area-inset-left)); top: 92px; z-index: 6; background: rgb(0 0 0 / 70%); color: #9dffb0; padding: 6px 10px; font: 12px/1.5 monospace; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

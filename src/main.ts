@@ -24,6 +24,8 @@ const LEVEL_COLORS: Record<DetectorLevel, string> = {
 const DETECTOR_REFRESH = 0.2;
 const HELP_SECONDS = 25;
 
+const signalName = (signal: number) => `신호 ${String(signal).padStart(2, '0')}`;
+
 const query = new URLSearchParams(location.search);
 
 class Game {
@@ -35,7 +37,7 @@ class Game {
   readonly world = new CollisionWorld(COLLIDERS, BOUNDS);
   readonly detective = new Detective();
   readonly loop = new FixedStep();
-  readonly perf = query.has('perf') ? new Perf(this.stage.renderer) : null;
+  readonly perf = new Perf(this.stage.renderer);
 
   player = new Player(START, this.world, heightAt);
   camera = new FollowCamera(START.yaw, this.world, heightAt);
@@ -120,6 +122,10 @@ class Game {
         this.newGame();
         this.resume();
       });
+    const perf = element<HTMLInputElement>('show-perf');
+    perf.checked = query.has('perf');
+    this.perf.show(perf.checked);
+    perf.addEventListener('change', () => this.perf.show(perf.checked));
     const volume = element<HTMLInputElement>('volume');
     const sensitivity = element<HTMLInputElement>('sensitivity');
     volume.value = String(this.sound.volume * 100);
@@ -146,8 +152,12 @@ class Game {
     else element(focus[name]).focus();
   }
 
+  private get returnDistance(): number {
+    return Math.hypot(this.player.x - RETURN_POINT.x, this.player.z - RETURN_POINT.z);
+  }
+
   private get atReturnPoint(): boolean {
-    return Math.hypot(this.player.x - RETURN_POINT.x, this.player.z - RETURN_POINT.z) <= RETURN_POINT.radius;
+    return this.returnDistance <= RETURN_POINT.radius;
   }
 
   private interact(): void {
@@ -163,7 +173,7 @@ class Game {
   }
 
   private returnTreasure(): void {
-    const id = this.state.returnOne();
+    const id = this.state.returnOne(this.player);
     if (id === null) return;
     this.sound.returned();
     this.hud.toast('국보 반환 완료', `${this.nameOf(id)} · 남은 국보 ${this.state.treasures.length - this.state.returned.length}점`);
@@ -218,12 +228,15 @@ class Game {
   private updateDetector(dt: number): void {
     const target = this.state.locked;
     const distance = target ? distanceBetween(this.player, target.position) : null;
+    // 신호음은 국보의 전파에서 나는 소리라서 반환소를 가리킬 때는 울리지 않는다.
     if (this.sound.updateDetector(dt, distance) && distance !== null && distance < 10) navigator.vibrate?.(25);
     this.untilRefresh -= dt;
     if (this.untilRefresh > 0) return;
     this.untilRefresh = DETECTOR_REFRESH;
-    this.level = distance === null ? 1 : levelFor(distance, this.level);
-    this.hud.setDetector(target?.signal ?? null, distance ?? 0, this.level);
+    const shown = distance ?? (this.state.bag.length > 0 ? this.returnDistance : null);
+    this.level = shown === null ? 1 : levelFor(shown, this.level);
+    const title = target ? signalName(target.signal) : shown === null ? '남은 신호 없음' : '반환소까지';
+    this.hud.setDetector(title, shown, this.level);
     this.detective.setLamp(LEVEL_COLORS[this.level]);
   }
 
@@ -233,7 +246,7 @@ class Game {
     const goal = state.complete
       ? '모든 국보를 돌려주었습니다'
       : state.locked && !state.bagFull
-        ? `목표: 신호 ${String(state.locked.signal).padStart(2, '0')}의 국보를 찾으세요`
+        ? `목표: ${signalName(state.locked.signal)}의 국보를 찾으세요`
         : '목표: 광화문 앞 반환소에 국보를 돌려주세요';
     this.hud.setPlace(near.d < 25 ? near.l.name : '서울 도심', goal);
     this.hud.setCounts(`${state.returned.length} / ${state.treasures.length}`, `${state.bag.length} / ${BAG_CAPACITY}`);
@@ -290,7 +303,7 @@ class Game {
       stage.renderPreview(this.cardModel, this.cardTime * 0.7);
     }
     stage.render(camera);
-    this.perf?.update(elapsed);
+    this.perf.update(elapsed);
   }
 }
 

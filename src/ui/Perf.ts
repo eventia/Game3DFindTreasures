@@ -1,18 +1,24 @@
 import type * as THREE from 'three';
 import { element } from './Hud';
 
-/** 주소에 ?perf를 붙이면 나오는 성능 표시. 휴대폰 측정(T-208)에 쓴다. */
+/** 일시정지 메뉴에서 켜거나 주소에 ?perf를 붙이면 나오는 성능 표시. 휴대폰 측정(T-208)에 쓴다. */
 export class Perf {
   private readonly box = element('perf');
   private frames: number[] = [];
   private since = 0;
   private readonly loaded = Math.round(performance.now());
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
-    this.box.hidden = false;
+  constructor(private readonly renderer: THREE.WebGLRenderer) {}
+
+  show(visible: boolean): void {
+    this.box.hidden = !visible;
+    this.box.textContent = 'fps 측정 중';
+    this.frames = [];
+    this.since = 0;
   }
 
   update(frameSeconds: number): void {
+    if (this.box.hidden) return;
     this.frames.push(frameSeconds);
     this.since += frameSeconds;
     if (this.since < 1) return;
