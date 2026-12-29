@@ -1,0 +1,299 @@
+import './ui/style.css';
+import { Sound } from './audio/Sound';
+import { distanceBetween, levelFor, type DetectorLevel } from './core/Detector';
+import { FixedStep } from './core/FixedStep';
+import { BAG_CAPACITY, GameState } from './core/GameState';
+import { chooseSpots, type ChosenSpot } from './core/Placement';
+import { Screens, type ScreenName } from './core/Screens';
+import { LANDMARKS, RETURN_POINT, START } from './data/landmarks';
+import { TREASURES } from './data/treasures';
+import { Input } from './input/Input';
+import { Detective } from './models/Detective';
+import { CollisionWorld } from './player/Collision';
+import { FollowCamera } from './player/FollowCamera';
+import { Player } from './player/Player';
+import { element, Hud } from './ui/Hud';
+import { Perf } from './ui/Perf';
+import { BOUNDS, COLLIDERS, heightAt } from './world/layout';
+import { Stage } from './world/Stage';
+import { TreasureView } from './world/TreasureView';
+
+const LEVEL_COLORS: Record<DetectorLevel, string> = {
+  1: '#6db7ff', 2: '#66d9a0', 3: '#ffe066', 4: '#ff9f45', 5: '#ff5a4d',
+};
+const DETECTOR_REFRESH = 0.2;
+const HELP_SECONDS = 25;
+
+const query = new URLSearchParams(location.search);
+
+class Game {
+  readonly screens = new Screens();
+  readonly input = new Input(element('stage'), element('stick'), element('knob'), element('run-button'));
+  readonly sound = new Sound();
+  readonly hud = new Hud();
+  readonly stage = new Stage(element<HTMLCanvasElement>('view'), this.input.isTouch);
+  readonly world = new CollisionWorld(COLLIDERS, BOUNDS);
+  readonly detective = new Detective();
+  readonly loop = new FixedStep();
+  readonly perf = query.has('perf') ? new Perf(this.stage.renderer) : null;
+
+  player = new Player(START, this.world, heightAt);
+  camera = new FollowCamera(START.yaw, this.world, heightAt);
+  chosen: ChosenSpot[] = [];
+  state = new GameState([]);
+  views: TreasureView[] = [];
+
+  private visited = new Set<string>();
+  private level: DetectorLevel = 1;
+  private untilRefresh = 0;
+  private edgeWarned = false;
+  private time = 0;
+  private cardTime = 0;
+  private last = performance.now();
+  private readonly cardModel = element<HTMLCanvasElement>('card-model');
+
+  constructor() {
+    document.body.classList.toggle('touch', this.input.isTouch);
+    this.stage.scene.add(this.detective.root);
+    const seed = query.get('seed');
+    this.newGame(seed === null ? undefined : Number(seed));
+    this.bind();
+    this.resize();
+    this.showScreen('title');
+    this.stage.renderer.setAnimationLoop((now) => this.frame(now));
+  }
+
+  newGame(seed = Math.floor(Math.random() * 2 ** 31)): void {
+    for (const view of this.views) this.stage.scene.remove(view.root);
+    this.chosen = chooseSpots(TREASURES, seed);
+    this.state = new GameState(
+      this.chosen.map(({ treasure, spot }) => ({
+        id: treasure.id,
+        signal: treasure.signal,
+        position: { x: spot.x, y: heightAt(spot.x, spot.z), z: spot.z },
+      })),
+    );
+    this.views = this.state.treasures.map((t) => new TreasureView(t));
+    this.stage.scene.add(...this.views.map((v) => v.root));
+    this.player = new Player(START, this.world, heightAt);
+    this.camera = new FollowCamera(START.yaw, this.world, heightAt);
+    this.resize();
+    this.state.lockNearest(this.player);
+    this.visited.clear();
+    this.level = 1;
+    this.untilRefresh = 0;
+  }
+
+  private resize(): void {
+    this.stage.resize(this.camera.camera);
+  }
+
+  private bind(): void {
+    window.addEventListener('resize', () => this.resize());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.screens.go('pause');
+    });
+    this.screens.onChange((next) => this.showScreen(next));
+    this.input.onPointerLost = () => this.screens.go('pause');
+    this.input.onAction = (action) => {
+      const screen = this.screens.current;
+      if (action === 'interact') {
+        if (screen === 'explore') this.interact();
+        else if (screen === 'card') this.resume();
+      } else if (action === 'signal' && screen === 'explore') {
+        this.changeSignal();
+      } else if (action === 'pause') {
+        if (screen === 'explore') this.screens.go('pause');
+        else if (screen === 'card') this.resume();
+      }
+    };
+    const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
+    click('start-button', () => this.resume());
+    click('resume-button', () => this.resume());
+    click('continue-button', () => this.resume());
+    click('card-button', () => this.resume());
+    click('use-button', () => this.interact());
+    click('signal-button', () => this.changeSignal());
+    click('pause-button', () => this.screens.go('pause'));
+    for (const id of ['restart-button', 'again-button'])
+      click(id, () => {
+        this.newGame();
+        this.resume();
+      });
+    const volume = element<HTMLInputElement>('volume');
+    const sensitivity = element<HTMLInputElement>('sensitivity');
+    volume.value = String(this.sound.volume * 100);
+    sensitivity.value = String(this.input.sensitivity * 100);
+    volume.addEventListener('input', () => (this.sound.volume = Number(volume.value) / 100));
+    volume.addEventListener('change', () => this.sound.click());
+    sensitivity.addEventListener('input', () => (this.input.sensitivity = Number(sensitivity.value) / 100));
+  }
+
+  private resume(): void {
+    this.sound.start();
+    if (this.screens.go('explore')) this.input.capture();
+  }
+
+  private showScreen(name: ScreenName): void {
+    for (const id of ['title', 'card', 'pause', 'complete'] as const) element(id).hidden = id !== name;
+    this.hud.show(name !== 'title');
+    this.input.reset();
+    this.input.enabled = name === 'explore';
+    if (name !== 'explore') this.input.release();
+    if (name !== 'card') this.stage.closePreview();
+    const focus = { title: 'start-button', card: 'card-button', pause: 'resume-button', complete: 'again-button' } as const;
+    if (name === 'explore') (document.activeElement as HTMLElement | null)?.blur();
+    else element(focus[name]).focus();
+  }
+
+  private get atReturnPoint(): boolean {
+    return Math.hypot(this.player.x - RETURN_POINT.x, this.player.z - RETURN_POINT.z) <= RETURN_POINT.radius;
+  }
+
+  private interact(): void {
+    if (this.screens.current !== 'explore') return;
+    const found = this.state.pickUp(this.player);
+    if (found) {
+      this.sound.pickup();
+      navigator.vibrate?.(120);
+      this.openCard(found.id);
+    } else if (this.atReturnPoint) {
+      this.returnTreasure();
+    }
+  }
+
+  private returnTreasure(): void {
+    const id = this.state.returnOne();
+    if (id === null) return;
+    this.sound.returned();
+    this.hud.toast('국보 반환 완료', `${this.nameOf(id)} · 남은 국보 ${this.state.treasures.length - this.state.returned.length}점`);
+    if (!this.state.complete) return;
+    const seconds = Math.round(this.state.playSeconds);
+    element('complete-time').textContent = `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
+    this.screens.go('complete');
+  }
+
+  private changeSignal(): void {
+    if (this.screens.current !== 'explore') return;
+    if (!this.state.cycleSignal()) return;
+    this.sound.click();
+    this.level = 1;
+    this.untilRefresh = 0;
+  }
+
+  private nameOf(id: string): string {
+    return TREASURES.find((t) => t.id === id)?.name ?? '';
+  }
+
+  private openCard(id: string): void {
+    const { treasure, spot } = this.chosen.find((c) => c.treasure.id === id)!;
+    element('card-name').textContent = treasure.name;
+    element('card-era').textContent = treasure.era;
+    element('card-holder').textContent = treasure.holder;
+    element('card-place').textContent = spot.nearLandmark;
+    element('card-description').textContent = treasure.description;
+    element('card-button').textContent = `가방에 넣기 (${this.state.bag.length} / ${BAG_CAPACITY})`;
+    this.stage.openPreview(id);
+    this.cardTime = 0;
+    this.screens.go('card');
+  }
+
+  /** 1/60초마다 한 번. 규칙에 영향을 주는 계산은 모두 여기서 한다. */
+  private step(dt: number): void {
+    this.state.playSeconds += dt;
+    this.player.update(dt, this.input.movement, this.camera.yaw);
+    for (const l of LANDMARKS) {
+      if (this.visited.has(l.id) || Math.hypot(this.player.x - l.x, this.player.z - l.z) > l.radius) continue;
+      this.visited.add(l.id);
+      this.hud.toast(`명소 발견 · ${l.name}`, l.description);
+      this.sound.landmark();
+      break;
+    }
+    const { x, z } = this.player;
+    const atEdge = x <= BOUNDS.minX || x >= BOUNDS.maxX || z <= BOUNDS.minZ || z >= BOUNDS.maxZ;
+    if (atEdge && !this.edgeWarned) this.hud.toast('여기까지입니다', '시험판에서는 이 너머로 갈 수 없습니다');
+    this.edgeWarned = atEdge;
+  }
+
+  private updateDetector(dt: number): void {
+    const target = this.state.locked;
+    const distance = target ? distanceBetween(this.player, target.position) : null;
+    if (this.sound.updateDetector(dt, distance) && distance !== null && distance < 10) navigator.vibrate?.(25);
+    this.untilRefresh -= dt;
+    if (this.untilRefresh > 0) return;
+    this.untilRefresh = DETECTOR_REFRESH;
+    this.level = distance === null ? 1 : levelFor(distance, this.level);
+    this.hud.setDetector(target?.signal ?? null, distance ?? 0, this.level);
+    this.detective.setLamp(LEVEL_COLORS[this.level]);
+  }
+
+  private updateHud(dt: number): void {
+    const { state, player } = this;
+    const near = LANDMARKS.map((l) => ({ l, d: Math.hypot(player.x - l.x, player.z - l.z) - l.radius })).sort((a, b) => a.d - b.d)[0]!;
+    const goal = state.complete
+      ? '모든 국보를 돌려주었습니다'
+      : state.locked && !state.bagFull
+        ? `목표: 신호 ${String(state.locked.signal).padStart(2, '0')}의 국보를 찾으세요`
+        : '목표: 광화문 앞 반환소에 국보를 돌려주세요';
+    this.hud.setPlace(near.d < 25 ? near.l.name : '서울 도심', goal);
+    this.hud.setCounts(`${state.returned.length} / ${state.treasures.length}`, `${state.bag.length} / ${BAG_CAPACITY}`);
+    if (state.reachable(player)) {
+      this.hud.setPrompt(
+        state.bagFull
+          ? { text: '가방이 가득 찼습니다. 먼저 돌려주세요', label: '줍기', ready: false }
+          : { text: '국보 줍기', label: '줍기', ready: true },
+      );
+    } else if (this.atReturnPoint) {
+      this.hud.setPrompt(
+        state.bag.length > 0
+          ? { text: `${this.nameOf(state.bag[0]!)} 돌려주기`, label: '반환', ready: true }
+          : { text: '찾은 국보를 여기로 가져오세요', label: '반환', ready: false },
+      );
+    } else {
+      this.hud.setPrompt(null);
+    }
+    this.hud.update(dt);
+    if (state.playSeconds > HELP_SECONDS) element('help').classList.add('gone');
+  }
+
+  private frame(now: number): void {
+    const elapsed = Math.max(0, (now - this.last) / 1000);
+    const dt = Math.min(elapsed, 0.1);
+    this.last = now;
+    this.time += dt;
+    const { player, detective, stage } = this;
+    const camera = this.camera.camera;
+
+    if (this.screens.current === 'title') {
+      const a = Math.PI + Math.sin(this.time * 0.05) * 0.35;
+      camera.position.set(-130 - Math.sin(a) * 62, 17, -285 - Math.cos(a) * 62);
+      camera.lookAt(-139, 9, -285);
+    } else {
+      if (this.screens.current === 'explore') {
+        this.loop.advance(dt, (step) => this.step(step));
+        const look = this.input.takeLook();
+        this.camera.look(look.x, look.y);
+        detective.update(dt, player.speed);
+        this.updateDetector(dt);
+        this.updateHud(dt);
+      }
+      this.camera.update(dt, player);
+    }
+    detective.root.position.set(player.x, player.y, player.z);
+    detective.root.rotation.y = player.yaw;
+    detective.root.visible = this.screens.current === 'title' || !this.camera.tooClose;
+    const remaining = new Set(this.state.remaining.map((t) => t.id));
+    for (const view of this.views) view.update(dt, this.time, player, remaining.has(view.treasure.id));
+    stage.focus(player.x, player.z);
+    if (this.screens.current === 'card') {
+      this.cardTime += dt;
+      stage.renderPreview(this.cardModel, this.cardTime * 0.7);
+    }
+    stage.render(camera);
+    this.perf?.update(elapsed);
+  }
+}
+
+const game = new Game();
+// 자동 테스트에서만 게임 내부를 들여다본다.
+if (query.has('test')) (window as unknown as { game: Game }).game = game;

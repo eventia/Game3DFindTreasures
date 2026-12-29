@@ -1,0 +1,90 @@
+import { distanceBetween, type Point3 } from './Detector';
+
+export const BAG_CAPACITY = 3;
+export const PICKUP_RANGE = 2.5;
+export const BEAM_RANGE = 15;
+
+export type PlacedTreasure = { id: string; signal: number; position: Point3 };
+
+/** 진행 상태와 규칙. 3D 화면을 전혀 모른다. */
+export class GameState {
+  readonly bag: string[] = [];
+  readonly returned: string[] = [];
+  lockedId: string | null = null;
+  playSeconds = 0;
+
+  constructor(readonly treasures: readonly PlacedTreasure[]) {}
+
+  /** 아직 길에 남아 있는 국보. 신호 번호 순서. */
+  get remaining(): PlacedTreasure[] {
+    return this.treasures
+      .filter((t) => !this.bag.includes(t.id) && !this.returned.includes(t.id))
+      .sort((a, b) => a.signal - b.signal);
+  }
+
+  get locked(): PlacedTreasure | null {
+    return this.treasures.find((t) => t.id === this.lockedId) ?? null;
+  }
+
+  get bagFull(): boolean {
+    return this.bag.length >= BAG_CAPACITY;
+  }
+
+  get complete(): boolean {
+    return this.returned.length === this.treasures.length;
+  }
+
+  lockNearest(player: Point3): void {
+    let best: PlacedTreasure | null = null;
+    let bestDistance = Infinity;
+    for (const treasure of this.remaining) {
+      const distance = distanceBetween(player, treasure.position);
+      if (distance < bestDistance) {
+        best = treasure;
+        bestDistance = distance;
+      }
+    }
+    this.lockedId = best?.id ?? null;
+  }
+
+  /** 다음 번호의 신호로 바꾼다. 바뀌었으면 true. */
+  cycleSignal(): boolean {
+    const list = this.remaining;
+    if (list.length === 0) return false;
+    const next = list[(list.findIndex((t) => t.id === this.lockedId) + 1) % list.length]!;
+    const changed = next.id !== this.lockedId;
+    this.lockedId = next.id;
+    return changed;
+  }
+
+  /** 손이 닿는 가장 가까운 국보. 어떤 신호를 고정했는지와 관계없이 주울 수 있다. */
+  reachable(player: Point3): PlacedTreasure | null {
+    let best: PlacedTreasure | null = null;
+    let bestDistance = PICKUP_RANGE;
+    for (const treasure of this.remaining) {
+      const distance = distanceBetween(player, treasure.position);
+      if (distance <= bestDistance) {
+        best = treasure;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  pickUp(player: Point3): PlacedTreasure | null {
+    if (this.bagFull) return null;
+    const treasure = this.reachable(player);
+    if (!treasure) return null;
+    this.bag.push(treasure.id);
+    if (this.lockedId === treasure.id) this.lockNearest(player);
+    return treasure;
+  }
+
+  /** 가방에 먼저 넣은 국보부터 하나씩 돌려준다. */
+  returnOne(): string | null {
+    const id = this.bag.shift();
+    if (id === undefined) return null;
+    this.returned.push(id);
+    return id;
+  }
+}
