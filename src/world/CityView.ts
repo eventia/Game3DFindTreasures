@@ -9,7 +9,7 @@ import { groundAt } from './terrain';
 
 /** 거리에 따라 끌 수 있는 덩어리. far보다 멀면 그리지 않는다. */
 export type Cullable = { object: THREE.Object3D; center: THREE.Vector3; radius: number; far: number };
-export type City = { root: THREE.Group; cullables: Cullable[] };
+export type City = { root: THREE.Group; cullables: Cullable[]; windows: THREE.MeshLambertMaterial };
 
 /** layout.ts와 terrain.ts의 배치를 3D로 그린다. */
 export function createCity(treeDistance: number): City {
@@ -26,7 +26,8 @@ export function createCity(treeDistance: number): City {
   };
   root.add(createLand());
   add(createLandmarks(), 900);
-  add(createBuildings(), 900);
+  const windows = new THREE.MeshLambertMaterial({ map: windowTexture(false), emissive: '#ffffff', emissiveMap: windowTexture(true), emissiveIntensity: 0 });
+  add(createBuildings(windows), 900);
 
   const detail = new Builder(110);
   const b = new Brush(detail);
@@ -35,20 +36,22 @@ export function createCity(treeDistance: number): City {
   rocks(b);
   root.add(detail.build(SOLID));
   add(createTrees(), treeDistance);
-  return { root, cullables };
+  return { root, cullables, windows };
 }
 
-function windowTexture(): THREE.CanvasTexture {
+/** 건물 벽과 창문. lit이면 밤에 불 켜진 창문만 남긴다. */
+function windowTexture(lit: boolean): THREE.CanvasTexture {
   const random = createRandom(5);
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 256;
   const g = canvas.getContext('2d')!;
-  g.fillStyle = '#fff';
+  g.fillStyle = lit ? '#000' : '#fff';
   g.fillRect(0, 0, 128, 256);
   for (let i = 0; i < 5; i++)
     for (let j = 0; j < 10; j++) {
-      g.fillStyle = random() > 0.5 ? '#86a9bf' : '#a2c1d2';
+      const pick = random();
+      g.fillStyle = lit ? (pick > 0.55 ? '#ffd98a' : '#000') : pick > 0.5 ? '#86a9bf' : '#a2c1d2';
       g.fillRect(9 + i * 23, 8 + j * 24, 15, 14);
     }
   const texture = new THREE.CanvasTexture(canvas);
@@ -67,9 +70,8 @@ function buildingBox(): THREE.BoxGeometry {
   return box;
 }
 
-function createBuildings(): THREE.Group {
+function createBuildings(material: THREE.Material): THREE.Group {
   const group = new THREE.Group();
-  const material = new THREE.MeshLambertMaterial({ map: windowTexture() });
   const palette = ['#f0e3cf', '#e8d3bd', '#dfe4e6', '#f3ece0', '#d9c4b2', '#c9d5da', '#efd9c0', '#e6ddd0'];
   // 구역별로 나눠 화면 밖 건물은 건너뛴다.
   const zones = new Map<string, (typeof BUILDINGS)[number][]>();

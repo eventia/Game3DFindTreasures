@@ -14,6 +14,10 @@ export class Stage {
   private readonly cullables: Cullable[];
   private readonly fullRatio: number;
   private reach = 1;
+  private readonly sky = new THREE.HemisphereLight();
+  private readonly windows: THREE.MeshLambertMaterial;
+  private readonly day = skyTexture(['#5fa8dc', '#bfe0ee', '#f3ead2']);
+  private readonly night = skyTexture(['#0b1230', '#1d2a55', '#4a4a72']);
   private preview: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; model: THREE.Group } | null = null;
 
   constructor(canvas: HTMLCanvasElement, mobile: boolean) {
@@ -23,9 +27,8 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    this.scene.background = skyTexture();
     this.scene.fog = new THREE.Fog('#cfe3e8', mobile ? 110 : 160, mobile ? 720 : 950);
-    this.scene.add(new THREE.HemisphereLight('#dcecff', '#b7a98c', 1.7));
+    this.scene.add(this.sky);
     const reach = mobile ? 40 : 80;
     const size = mobile ? 1024 : 2048;
     this.shadowTexel = (reach * 2) / size;
@@ -39,7 +42,21 @@ export class Stage {
     this.sun.shadow.normalBias = 0.12;
     const city = createCity(mobile ? 190 : 320);
     this.cullables = city.cullables;
+    this.windows = city.windows;
+    this.setNight(false);
     this.scene.add(this.sun, this.sun.target, city.root);
+  }
+
+  /** 엔딩의 야경과 평소의 낮을 바꾼다. */
+  setNight(on: boolean): void {
+    this.scene.background = on ? this.night : this.day;
+    this.scene.fog!.color.set(on ? '#2a335c' : '#cfe3e8');
+    this.sky.color.set(on ? '#8fa3e0' : '#dcecff');
+    this.sky.groundColor.set(on ? '#3a3a5c' : '#b7a98c');
+    this.sky.intensity = on ? 0.75 : 1.7;
+    this.sun.color.set(on ? '#a9b9ff' : '#fff1d6');
+    this.sun.intensity = on ? 0.5 : 2.7;
+    this.windows.emissiveIntensity = on ? 1 : 0;
   }
 
   /** 느린 기기에서 그림자, 해상도, 보이는 거리를 차례로 낮춘다. */
@@ -71,6 +88,15 @@ export class Stage {
     // 멀리 있는 나무와 건물 묶음은 그리지 않는다.
     for (const c of this.cullables) c.object.visible = c.center.distanceTo(camera.position) - c.radius < c.far * this.reach;
     this.renderer.render(this.scene, camera);
+  }
+
+  /** 도감에 쓰는 작은 그림. silhouette이면 검은 윤곽만 그린다. */
+  renderThumbnail(target: HTMLCanvasElement, id: string, silhouette: boolean): void {
+    this.openPreview(id);
+    const { scene } = this.preview!;
+    if (silhouette) scene.overrideMaterial = new THREE.MeshBasicMaterial({ color: '#141c31', side: THREE.DoubleSide });
+    this.renderPreview(target, 0.45);
+    this.closePreview();
   }
 
   openPreview(id: string): void {
@@ -121,15 +147,16 @@ export class Stage {
   }
 }
 
-function skyTexture(): THREE.CanvasTexture {
+/** 위에서 아래로 이어지는 하늘색. */
+function skyTexture([high, middle, low]: readonly [string, string, string]): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 4;
   canvas.height = 512;
   const g = canvas.getContext('2d')!;
   const gradient = g.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#5fa8dc');
-  gradient.addColorStop(0.55, '#bfe0ee');
-  gradient.addColorStop(1, '#f3ead2');
+  gradient.addColorStop(0, high);
+  gradient.addColorStop(0.55, middle);
+  gradient.addColorStop(1, low);
   g.fillStyle = gradient;
   g.fillRect(0, 0, 4, 512);
   const texture = new THREE.CanvasTexture(canvas);

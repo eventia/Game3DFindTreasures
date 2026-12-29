@@ -56,8 +56,8 @@ describe('저장', () => {
   it('설정 값은 범위 안으로 맞춘다', () => {
     const raw = memory();
     const store = new SaveStore(ids, raw);
-    store.saveSettings({ volume: 0, sensitivity: 9, quality: 'low' });
-    expect(store.loadSettings()).toEqual({ volume: 0, sensitivity: 2, quality: 'low' });
+    store.saveSettings({ volume: 0, sensitivity: 9, quality: 'low', music: false, calm: true });
+    expect(store.loadSettings()).toEqual({ volume: 0, sensitivity: 2, quality: 'low', music: false, calm: true });
     raw.data.set('find-treasures:settings', 'x{');
     expect(store.loadSettings()).toEqual(DEFAULT_SETTINGS);
   });

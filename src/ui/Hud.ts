@@ -67,12 +67,12 @@ export class Hud {
     if (prompt) setText(this.promptText, prompt.text);
   }
 
-  toast(title: string, body: string): void {
+  toast(title: string, body: string, seconds = TOAST_SECONDS): void {
     const heading = document.createElement('b');
     heading.textContent = title;
     this.toastBox.replaceChildren(heading, body);
     this.toastBox.classList.add('show');
-    this.toastLeft = TOAST_SECONDS;
+    this.toastLeft = seconds;
   }
 
   update(dt: number): void {

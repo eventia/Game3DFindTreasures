@@ -3,6 +3,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 type TestGame = {
   player: { x: number; z: number; teleport(x: number, z: number): void };
   camera: { yaw: number };
+  screens: { current: string };
   hints: { update(dt: number, targetId: string | null, distance: number): boolean };
   state: { treasures: { id: string; position: { x: number; z: number } }[]; lockedId: string | null };
 };
@@ -27,11 +28,22 @@ test.afterEach(() => expect(errors).toEqual([]));
 const capture = async (page: Page, info: TestInfo, name: string) => {
   if (!process.env.CI) await page.screenshot({ path: info.outputPath(name) });
 };
-const start = (page: Page) => page.locator('#start-button').click();
+const start = async (page: Page) => {
+  await page.locator('#start-button').click();
+  const skip = page.locator('#intro-skip');
+  if (await skip.isVisible()) await skip.click();
+};
 const position = (page: Page) => page.evaluate(() => ({ x: window.game.player.x, z: window.game.player.z }));
 /** 신호 번호 순서로 놓인 진열장의 위치. */
 const caseOf = (index: number) => ({ x: -82 + (index % 6) * 8, z: index < 6 ? 100 : 113 });
 const goTo = (page: Page, x: number, z: number) => page.evaluate(([a, b]) => window.game.player.teleport(a!, b!), [x, z]);
+
+/** PC에서 게임을 멈춘다. 자동 검사용 WebKit은 마우스를 고정하지 못해 Esc 키가 게임에 바로 온다. */
+const leaveWithMouse = async (page: Page, info: TestInfo) => {
+  if (info.project.name === 'webkit') return page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.pointerLockElement !== null);
+  await page.evaluate(() => document.exitPointerLock());
+};
 
 /** 카드 캔버스에 실제로 그려진 색의 수. 비어 있으면 1이다. */
 const drawnColors = (page: Page) =>
@@ -247,8 +259,7 @@ test('일시정지하면 멈추고, 신호를 바꿀 수 있다', async ({ page 
     await page.locator('#pause-button').click();
   } else {
     // 마우스가 고정된 동안 Esc는 브라우저가 가로채 고정만 푼다. 그때 게임이 멈춰야 한다.
-    await page.waitForFunction(() => document.pointerLockElement !== null);
-    await page.evaluate(() => document.exitPointerLock());
+    await leaveWithMouse(page, info);
   }
   await expect(page.locator('#pause')).toBeVisible();
   const before = await position(page);
@@ -270,11 +281,90 @@ test('fps 표시를 메뉴에서 켤 수 있고 노치에 가려지지 않는다
   await start(page);
   await expect(page.locator('#perf')).toBeHidden();
   if (info.project.name === 'mobile') await page.locator('#pause-button').click();
-  else await page.evaluate(() => document.exitPointerLock());
+  else await leaveWithMouse(page, info);
   await page.locator('#show-perf').check();
   await capture(page, info, 'pause.png');
   await page.locator('#resume-button').click();
   await expect(page.locator('#perf')).toHaveText(/fps \d+/);
   if (info.project.name === 'mobile') expect((await page.locator('#perf').boundingBox())!.x).toBeGreaterThan(notch);
   await capture(page, info, 'perf.png');
+});
+
+test('이야기 네 컷을 넘기거나 기다리면 게임이 시작된다', async ({ page }, info) => {
+  await page.locator('#start-button').click();
+  const titles: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    await expect(page.locator('#intro')).toBeVisible();
+    titles.push((await page.locator('#intro-title').textContent())!);
+    await capture(page, info, `intro-${i + 1}.png`);
+    await page.locator('#intro-next').click();
+  }
+  // 마지막 컷은 그냥 두어도 저절로 넘어간다.
+  titles.push((await page.locator('#intro-title').textContent())!);
+  expect(new Set(titles).size).toBe(4);
+  await expect(page.locator('#intro')).toBeHidden({ timeout: 60_000 });
+  await expect(page.locator('#hud')).toBeVisible();
+  await expect(page.locator('#toast')).toHaveText(/학예사/);
+});
+
+test('도감에서 찾은 국보와 가 본 명소를 본다', async ({ page }, info) => {
+  const touch = info.project.name === 'mobile';
+  const openBook = async () => {
+    if (!touch) return page.keyboard.press('b');
+    await page.locator('#map-button').click();
+    await page.locator('#map-book').click();
+  };
+  await start(page);
+  await openBook();
+  await expect(page.locator('.book-item')).toHaveCount(12);
+  await expect(page.locator('.book-item:enabled')).toHaveCount(0);
+  await page.locator('#book-close').click();
+
+  const spot = await page.evaluate(() => window.game.state.treasures[1]!.position);
+  await goTo(page, spot.x - 1.2, spot.z);
+  await expect(page.locator('#prompt')).toHaveText(/국보 줍기/);
+  if (touch) await page.locator('#use-button').click();
+  else await page.keyboard.press('e');
+  await page.locator('#card-button').click();
+  await goTo(page, -130, -230);
+  await expect(page.locator('#count-places')).toHaveText(/^[1-9]/);
+  await openBook();
+  await expect(page.locator('[data-treasure=crown]')).toContainText('황남대총 북분 금관');
+  await page.locator('[data-treasure=crown]').click();
+  await expect(page.locator('#card')).toBeVisible();
+  await expect(page.locator('#card-source')).toHaveAttribute('href', /ccbaCpno=1113701910000/);
+  await expect.poll(() => drawnColors(page)).toBeGreaterThan(20);
+  await page.locator('#card-button').click();
+  await expect(page.locator('#book')).toBeVisible();
+  await page.locator('#tab-landmarks').click();
+  await expect(page.locator('.book-place')).toHaveCount(12);
+  await expect(page.locator('.book-place.seen a').first()).toHaveAttribute('href', /^https:/);
+  await capture(page, info, 'book.png');
+  await page.locator('#book-close').click();
+  await expect(page.locator('#book')).toBeHidden();
+  // 도감에서 본 국보가 가방에 또 들어가면 안 된다.
+  await expect(page.locator('#count-bag')).toHaveText('1 / 3');
+});
+
+test('타이틀에서 설정을 바꾸고, 안내대에서 학예사와 이야기한다', async ({ page }, info) => {
+  await page.locator('#credits-button').click();
+  await expect(page.locator('#credits')).toContainText('허구');
+  await page.locator('#credits-close').click();
+  await page.locator('#settings-button').click();
+  await expect(page.locator('#restart-button')).toBeHidden();
+  await page.locator('#calm').check();
+  await page.locator('#music').uncheck();
+  await page.locator('#resume-button').click();
+  await expect(page.locator('#title')).toBeVisible();
+  await page.goto('./?test&seed=5');
+  await page.locator('#settings-button').click();
+  await expect(page.locator('#calm')).toBeChecked();
+  await expect(page.locator('#music')).not.toBeChecked();
+  await page.locator('#resume-button').click();
+  await start(page);
+  await goTo(page, -47, 92.8);
+  await expect(page.locator('#prompt')).toHaveText(/이야기하기/);
+  if (info.project.name === 'mobile') await page.locator('#use-button').click();
+  else await page.keyboard.press('e');
+  await expect(page.locator('#toast')).toHaveText(/지하철역/);
 });

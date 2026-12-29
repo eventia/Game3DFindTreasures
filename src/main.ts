@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import './ui/style.css';
 import { Sound } from './audio/Sound';
 import { distanceBetween, levelFor, type DetectorLevel } from './core/Detector';
@@ -17,13 +18,16 @@ import { FollowCamera } from './player/FollowCamera';
 import { Player } from './player/Player';
 import { SafeSpot } from './player/SafeSpot';
 import { AutoQuality, type QualitySetting } from './core/AutoQuality';
+import { BookView } from './ui/BookView';
 import { element, Hud } from './ui/Hud';
 import { MapView } from './ui/MapView';
 import { Perf } from './ui/Perf';
 import { areaName, BOUNDS, COLLIDERS, heightAt } from './world/layout';
 import { Fountain } from './world/Fountain';
+import { IntroView } from './world/IntroView';
 import { MuseumView } from './world/MuseumView';
-import { CASE_RANGE, CASES } from './world/sites';
+import { Particles } from './world/Particles';
+import { CASE_RANGE, CASES, MUSEUM_DESK } from './world/sites';
 import { Stage } from './world/Stage';
 import { TreasureView } from './world/TreasureView';
 import { WalkersView } from './world/WalkersView';
@@ -35,6 +39,8 @@ const LEVEL_COLORS: Record<DetectorLevel, string> = {
 const DETECTOR_REFRESH = 0.2;
 const HELP_SECONDS = 25;
 const CONFIRM_SECONDS = 4;
+const TALK_RANGE = 3.4;
+const FESTIVE = ['#f5c856', '#e2574c', '#66d9a0', '#6db7ff', '#f3a6c8', '#ffffff'];
 
 type ReturnPlace = { id: string; distance: number };
 
@@ -56,6 +62,10 @@ class Game {
   readonly fountain = new Fountain();
   readonly walkers = new WalkersView(createWalks(this.world));
   readonly map = new MapView((id) => this.travel(id));
+  readonly book = new BookView(this.stage, (id) => this.openCard(id, true));
+  readonly intro = new IntroView();
+  readonly confetti = new Particles(500, 0.13, 3.2, 1.6);
+  readonly fireworks = new Particles(2400, 1.7, 5, 1.1);
   readonly perf = new Perf(this.stage.renderer);
 
   player = new Player(START, this.world, heightAt);
@@ -72,22 +82,31 @@ class Game {
   private visited = new Set<string>();
   private stations = new Set<string>();
   private quality: QualitySetting = 'auto';
+  private calm = false;
+  /** 타이틀에서 연 설정이면 닫을 때 타이틀로 돌아간다. */
+  private settingsFromTitle = false;
+  private cardFromBook = false;
+  private untilFirework = 0;
   private autoQuality = new AutoQuality();
   private level: DetectorLevel = 1;
   private untilRefresh = 0;
   private edgeWarned = false;
   private time = 0;
-  private cardTime = 0;
+  private cardAngle = 0;
+  private cardDragging = false;
   private last = performance.now();
   private readonly cardModel = element<HTMLCanvasElement>('card-model');
 
   constructor() {
     document.body.classList.toggle('touch', this.input.isTouch);
-    this.stage.scene.add(this.detective.root, this.museum.root, this.fountain.root, this.walkers.root);
+    this.stage.scene.add(this.detective.root, this.museum.root, this.fountain.root, this.walkers.root, this.intro.root, this.confetti.points, this.fireworks.points);
     const settings = this.store.loadSettings();
     this.sound.volume = settings.volume;
     this.input.sensitivity = settings.sensitivity;
     this.quality = settings.quality;
+    this.sound.music = settings.music;
+    this.calm = settings.calm;
+    document.body.classList.toggle('calm', this.calm);
     this.setUp(this.store.load());
     this.applyQuality();
     this.bind();
@@ -125,10 +144,49 @@ class Game {
     this.untilRefresh = 0;
   }
 
-  private startNew(): void {
+  private startNew(withStory: boolean): void {
     this.setUp(null);
+    this.sound.start();
+    if (withStory && this.screens.go('intro')) {
+      this.intro.stop();
+      this.nextShot();
+      return;
+    }
+    this.beginPlay();
+  }
+
+  private beginPlay(): void {
+    this.intro.stop();
     this.resume();
     this.save();
+    this.hud.toast('학예사 한소율', '숫자가 줄어드는 쪽으로 걸어가 보세요. 문밖의 용산역도 기억해 두시고요!', 7);
+  }
+
+  private nextShot(): void {
+    if (this.screens.current !== 'intro') return;
+    if (!this.intro.next()) {
+      this.beginPlay();
+      return;
+    }
+    const { title, text, night } = this.intro.shot!;
+    element('intro').classList.toggle('night', night);
+    element('intro-title').textContent = title;
+    element('intro-text').textContent = text;
+  }
+
+  private openBook(): void {
+    if (!this.screens.go('book')) return;
+    this.book.open(new Set([...this.state.bag, ...this.state.returned]), this.visited);
+  }
+
+  private closeCard(): void {
+    if (this.cardFromBook) this.screens.go('book');
+    else this.resume();
+  }
+
+  private closePause(): void {
+    if (this.settingsFromTitle) this.screens.go('title');
+    else this.resume();
   }
 
   private save(): void {
@@ -204,7 +262,7 @@ class Game {
     window.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) return;
-      this.screens.go('pause');
+      if (this.screens.current === 'explore') this.screens.go('pause');
       this.save();
     });
     window.addEventListener('pagehide', () => this.save());
@@ -214,7 +272,8 @@ class Game {
       const screen = this.screens.current;
       if (action === 'interact') {
         if (screen === 'explore') this.interact();
-        else if (screen === 'card') this.resume();
+        else if (screen === 'card') this.closeCard();
+        else if (screen === 'intro') this.nextShot();
       } else if (action === 'signal' && screen === 'explore') {
         this.changeSignal();
       } else if (action === 'hint' && screen === 'explore') {
@@ -222,9 +281,16 @@ class Game {
       } else if (action === 'map') {
         if (screen === 'explore') this.openMap();
         else if (screen === 'map') this.resume();
+      } else if (action === 'book') {
+        if (screen === 'explore' || screen === 'map') this.openBook();
+        else if (screen === 'book') this.resume();
       } else if (action === 'pause') {
         if (screen === 'explore') this.screens.go('pause');
-        else if (screen === 'card' || screen === 'map') this.resume();
+        else if (screen === 'card') this.closeCard();
+        else if (screen === 'map' || screen === 'book') this.resume();
+        else if (screen === 'intro') this.beginPlay();
+        else if (screen === 'credits') this.screens.go('title');
+        else if (screen === 'pause') this.closePause();
       }
     };
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
@@ -236,17 +302,38 @@ class Game {
       element('start-button').classList.remove('primary');
     }
     click('continue-save-button', () => this.resume());
-    this.confirmTwice('start-button', () => saved !== null, () => this.startNew());
-    this.confirmTwice('restart-button', () => true, () => this.startNew());
-    click('again-button', () => this.startNew());
+    this.confirmTwice('start-button', () => saved !== null, () => this.startNew(true));
+    this.confirmTwice('restart-button', () => true, () => this.startNew(false));
+    click('again-button', () => this.startNew(false));
+    click('intro-next', () => this.nextShot());
+    click('intro-skip', () => this.beginPlay());
+    click('settings-button', () => {
+      this.settingsFromTitle = true;
+      this.screens.go('pause');
+    });
+    click('credits-button', () => this.screens.go('credits'));
+    click('credits-close', () => this.screens.go('title'));
+    click('pause-book', () => this.openBook());
+    click('map-book', () => this.openBook());
+    click('book-close', () => this.resume());
     click('hint-button', () => this.takeHint());
     click('rescue-button', () => {
       this.player.teleport(START.x, START.z);
       this.resume();
     });
-    click('resume-button', () => this.resume());
+    click('resume-button', () => this.closePause());
     click('continue-button', () => this.resume());
-    click('card-button', () => this.resume());
+    click('card-button', () => this.closeCard());
+    // 카드의 모형은 끌어서 돌려 본다.
+    const model = this.cardModel;
+    model.addEventListener('pointerdown', (e) => {
+      this.cardDragging = true;
+      model.setPointerCapture(e.pointerId);
+    });
+    model.addEventListener('pointermove', (e) => {
+      if (this.cardDragging) this.cardAngle += e.movementX * 0.012;
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const) model.addEventListener(type, () => (this.cardDragging = false));
     click('use-button', () => this.interact());
     click('signal-button', () => this.changeSignal());
     click('map-button', () => this.openMap());
@@ -269,9 +356,18 @@ class Game {
       this.autoQuality = new AutoQuality();
       this.applyQuality();
     });
-    for (const control of [volume, sensitivity, quality])
+    const music = element<HTMLInputElement>('music');
+    const calm = element<HTMLInputElement>('calm');
+    music.checked = this.sound.music;
+    calm.checked = this.calm;
+    music.addEventListener('change', () => (this.sound.music = music.checked));
+    calm.addEventListener('change', () => {
+      this.calm = calm.checked;
+      document.body.classList.toggle('calm', this.calm);
+    });
+    for (const control of [volume, sensitivity, quality, music, calm])
       control.addEventListener('change', () =>
-        this.store.saveSettings({ volume: this.sound.volume, sensitivity: this.input.sensitivity, quality: this.quality }),
+        this.store.saveSettings({ volume: this.sound.volume, sensitivity: this.input.sensitivity, quality: this.quality, music: this.sound.music, calm: this.calm }),
       );
     sensitivity.addEventListener('input', () => (this.input.sensitivity = Number(sensitivity.value) / 100));
   }
@@ -283,14 +379,20 @@ class Game {
   }
 
   private showScreen(name: ScreenName): void {
-    for (const id of ['title', 'card', 'pause', 'complete', 'map'] as const) element(id).hidden = id !== name;
-    this.hud.show(name !== 'title');
+    for (const id of ['title', 'card', 'pause', 'complete', 'map', 'book', 'intro', 'credits'] as const) element(id).hidden = id !== name;
+    this.hud.show(!['title', 'intro', 'credits', 'complete'].includes(name) && !(name === 'pause' && this.settingsFromTitle));
+    if (name === 'title' || name === 'explore') this.settingsFromTitle = false;
+    document.body.classList.toggle('from-title', this.settingsFromTitle);
+    element('pause-title').textContent = this.settingsFromTitle ? '설정' : '일시정지';
+    element('resume-button').textContent = this.settingsFromTitle ? '닫기' : '계속하기';
+    this.stage.setNight(name === 'complete');
+    if (name !== 'complete') this.fireworks.clear();
     this.input.reset();
     this.input.enabled = name === 'explore';
     if (name !== 'explore') this.input.release();
     if (name !== 'card') this.stage.closePreview();
     if (name === 'pause' || name === 'complete') this.save();
-    const focus = { title: this.store.load() ? 'continue-save-button' : 'start-button', card: 'card-button', pause: 'resume-button', complete: 'again-button', map: 'map-close' };
+    const focus = { title: this.store.load() ? 'continue-save-button' : 'start-button', card: 'card-button', pause: 'resume-button', complete: 'again-button', map: 'map-close', book: 'book-close', intro: 'intro-next', credits: 'credits-close' };
     if (name === 'explore') (document.activeElement as HTMLElement | null)?.blur();
     else element(focus[name]).focus();
   }
@@ -328,18 +430,39 @@ class Game {
     } else {
       const place = this.returnPlace;
       if (place && place.distance <= CASE_RANGE) this.returnTreasure(place.id);
+      else if (this.distanceTo(MUSEUM_DESK) <= TALK_RANGE) this.talk();
     }
+  }
+
+  /** 안내대의 학예사가 진행 상황에 맞는 말을 해 준다. */
+  private talk(): void {
+    const { bag, returned, treasures } = this.state;
+    const left = treasures.length - returned.length;
+    const line = this.state.complete
+      ? '국보가 모두 돌아왔어요. 탐정님 덕분이에요. 편히 둘러보세요!'
+      : bag.length > 0
+        ? '국보를 찾아오셨군요! 노란 표시가 뜬 진열장 앞에서 돌려주세요.'
+        : returned.length === 0
+          ? '지하철역에 한 번 들르면, 다음부터는 지도에서 바로 갈 수 있어요.'
+          : left <= 3
+            ? `이제 ${left}점만 남았어요. 조금만 더 힘내 주세요!`
+            : `${returned.length}점이 돌아왔어요. 한참 헤매면 제가 힌트를 드릴게요.`;
+    this.sound.click();
+    this.hud.toast('학예사 한소율', line, 7);
   }
 
   private returnTreasure(id: string): void {
     if (this.state.returnOne(this.player, id) === null) return;
     this.sound.returned();
+    const shelf = CASES[TREASURES.findIndex((t) => t.id === id)]!;
+    if (!this.calm) this.confetti.burst({ x: shelf.x, y: 2.8, z: shelf.z, count: 160, speed: 2.6, up: 2.4, life: 2.6, colors: FESTIVE });
     this.save();
     this.hud.toast('국보 반환 완료', `${this.nameOf(id)} · 남은 국보 ${this.state.treasures.length - this.state.returned.length}점`);
     if (!this.state.complete) return;
     this.updateHud(0); // 탐험이 멈추기 전에 마지막 개수를 반영한다.
     const seconds = Math.round(this.state.playSeconds);
     element('complete-time').textContent = `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
+    element('complete-places').textContent = `${this.visited.size} / ${LANDMARKS.length}`;
     this.screens.go('complete');
   }
 
@@ -372,17 +495,21 @@ class Game {
     return TREASURES.find((t) => t.id === id)?.name ?? '';
   }
 
-  private openCard(id: string): void {
+  private openCard(id: string, fromBook = false): void {
+    this.cardFromBook = fromBook;
+    element('card-kind').textContent = fromBook ? '도감' : '국보를 찾았습니다';
     const { treasure, spot } = this.chosen.find((c) => c.treasure.id === id)!;
     element('card-name').textContent = treasure.name;
     element('card-era').textContent = treasure.era;
     element('card-holder').textContent = treasure.holder;
     element('card-place').textContent = areaName(spot.x, spot.z);
     element('card-description').textContent = treasure.description;
-    element('card-button').textContent = `가방에 넣기 (${this.state.bag.length} / ${BAG_CAPACITY})`;
+    element<HTMLAnchorElement>('card-source').href = treasure.sourceUrl;
+    element('card-button').textContent = fromBook ? '도감으로' : `가방에 넣기 (${this.state.bag.length} / ${BAG_CAPACITY})`;
     this.updateHud(0);
     this.stage.openPreview(id);
-    this.cardTime = 0;
+    this.cardAngle = 0;
+    this.cardDragging = false;
     this.screens.go('card');
   }
 
@@ -456,10 +583,25 @@ class Game {
     } else if (place && place.distance <= CASE_RANGE) {
       this.hud.setPrompt({ text: `${this.nameOf(place.id)} 돌려주기`, label: '반환', ready: true });
     } else {
-      this.hud.setPrompt(this.placeNote);
+      const nearDesk = this.distanceTo(MUSEUM_DESK) <= TALK_RANGE;
+      this.hud.setPrompt(this.placeNote ?? (nearDesk ? { text: '학예사와 이야기하기', label: '대화', ready: true } : null));
     }
     this.hud.update(dt);
     if (state.playSeconds > HELP_SECONDS) element('help').classList.add('gone');
+  }
+
+  /** 한강에서 바라본 야경과 불꽃놀이. */
+  private updateEnding(dt: number, camera: THREE.PerspectiveCamera): void {
+    const sway = this.calm ? 0 : Math.sin(this.time * 0.08) * 14;
+    camera.position.set(158 + sway, 11, 222);
+    camera.lookAt(48, 34, 20);
+    if (this.calm) return;
+    this.untilFirework -= dt;
+    if (this.untilFirework > 0) return;
+    this.untilFirework = 0.35 + Math.random() * 0.5;
+    const color = FESTIVE[Math.floor(Math.random() * FESTIVE.length)]!;
+    this.fireworks.burst({ x: -40 + Math.random() * 190, y: 62 + Math.random() * 42, z: 60 + Math.random() * 60, count: 150, speed: 24, life: 2.4, colors: [color, '#ffffff', color] });
+    this.sound.firework();
   }
 
   private frame(now: number): void {
@@ -470,10 +612,16 @@ class Game {
     const { player, detective, stage } = this;
     const camera = this.camera.camera;
 
-    if (this.screens.current === 'title') {
-      const a = Math.PI + Math.sin(this.time * 0.05) * 0.35;
+    const screen = this.screens.current;
+    const onTitle = screen === 'title' || screen === 'credits' || (screen === 'pause' && this.settingsFromTitle);
+    if (onTitle) {
+      const a = Math.PI + (this.calm ? 0 : Math.sin(this.time * 0.05) * 0.35);
       camera.position.set(-130 - Math.sin(a) * 62, 17, -285 - Math.cos(a) * 62);
       camera.lookAt(-139, 9, -285);
+    } else if (screen === 'intro') {
+      if (this.intro.update(dt, camera, this.calm)) this.nextShot();
+    } else if (screen === 'complete') {
+      this.updateEnding(dt, camera);
     } else {
       if (this.screens.current === 'explore') {
         this.loop.advance(dt, (step) => this.step(step));
@@ -485,18 +633,29 @@ class Game {
       }
       this.camera.update(dt, player);
     }
-    detective.root.position.set(player.x, player.y, player.z);
-    detective.root.rotation.y = player.yaw;
-    detective.root.visible = this.screens.current === 'title' || !this.camera.tooClose;
+    if (this.screens.current === 'intro') {
+      // 마지막 컷에서 안내대 앞에 서서 학예사를 본다.
+      detective.root.position.set(MUSEUM_DESK.x - 0.4, 0, MUSEUM_DESK.z + 1.9);
+      detective.root.rotation.y = Math.PI;
+      detective.root.visible = this.intro.index === 3;
+    } else {
+      detective.root.position.set(player.x, player.y, player.z);
+      detective.root.rotation.y = player.yaw;
+      detective.root.visible = !onTitle && screen !== 'complete' && !this.camera.tooClose;
+    }
     const remaining = new Set(this.state.remaining.map((t) => t.id));
-    for (const view of this.views) view.update(dt, this.time, player, remaining.has(view.treasure.id));
-    this.museum.update(this.time, player, this.state.returned, this.state.bag);
+    for (const view of this.views) view.update(dt, this.calm ? 0 : this.time, player, remaining.has(view.treasure.id));
+    this.confetti.update(dt);
+    this.fireworks.update(dt);
+    if (this.playing || screen === 'intro') this.sound.updateMusic(dt);
+    this.museum.update(this.calm ? 0 : this.time, screen === 'intro' ? camera.position : player, this.state.returned, this.state.bag);
     this.fountain.update(this.time, camera.position);
     this.walkers.update(this.time, camera.position, this.input.isTouch ? 90 : 140);
-    stage.focus(player.x, player.z);
+    if (screen === 'intro') stage.focus(camera.position.x, camera.position.z);
+    else stage.focus(player.x, player.z);
     if (this.screens.current === 'card') {
-      this.cardTime += dt;
-      stage.renderPreview(this.cardModel, this.cardTime * 0.7);
+      if (!this.cardDragging && !this.calm) this.cardAngle += dt * 0.7;
+      stage.renderPreview(this.cardModel, this.cardAngle);
     }
     stage.render(camera);
     this.perf.update(elapsed);

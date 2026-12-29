@@ -1,12 +1,15 @@
-export type ScreenName = 'title' | 'explore' | 'card' | 'pause' | 'complete' | 'map';
+export type ScreenName = 'title' | 'explore' | 'card' | 'pause' | 'complete' | 'map' | 'book' | 'intro' | 'credits';
 
 const ALLOWED: Record<ScreenName, readonly ScreenName[]> = {
-  title: ['explore'],
-  explore: ['card', 'pause', 'complete', 'map'],
-  card: ['explore'],
-  pause: ['explore', 'title'],
+  title: ['explore', 'intro', 'pause', 'credits'],
+  intro: ['explore'],
+  credits: ['title'],
+  explore: ['card', 'pause', 'complete', 'map', 'book'],
+  card: ['explore', 'book'],
+  pause: ['explore', 'title', 'book'],
   complete: ['explore', 'title'],
-  map: ['explore'],
+  map: ['explore', 'book'],
+  book: ['explore', 'card'],
 };
 
 /** 화면 상태 전환. 허용되지 않은 전환은 무시한다. */

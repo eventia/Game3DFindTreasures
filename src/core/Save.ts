@@ -14,8 +14,15 @@ export type SaveData = Progress & {
   hints: Record<string, HintLevel>;
 };
 
-export type Settings = { volume: number; sensitivity: number; quality: QualitySetting };
-export const DEFAULT_SETTINGS: Settings = { volume: 0.6, sensitivity: 1, quality: 'auto' };
+export type Settings = { volume: number; sensitivity: number; quality: QualitySetting; music: boolean; calm: boolean };
+export const DEFAULT_SETTINGS: Settings = {
+  volume: 0.6,
+  sensitivity: 1,
+  quality: 'auto',
+  music: true,
+  // 기기에서 움직임 줄이기를 켜 두었으면 그대로 따른다.
+  calm: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+};
 
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -105,6 +112,8 @@ export class SaveStore {
         volume: pick(data.volume, 0, 1, DEFAULT_SETTINGS.volume),
         sensitivity: pick(data.sensitivity, 0.3, 2, DEFAULT_SETTINGS.sensitivity),
         quality: data.quality === 'high' || data.quality === 'low' ? data.quality : 'auto',
+        music: typeof data.music === 'boolean' ? data.music : DEFAULT_SETTINGS.music,
+        calm: typeof data.calm === 'boolean' ? data.calm : DEFAULT_SETTINGS.calm,
       };
     } catch {
       return { ...DEFAULT_SETTINGS };

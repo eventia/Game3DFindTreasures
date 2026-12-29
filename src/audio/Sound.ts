@@ -3,8 +3,12 @@ import { beepInterval } from '../core/Detector';
 /** 모든 소리를 코드로 만든다. 브라우저 정책 때문에 첫 버튼을 누를 때 start를 불러야 한다. */
 export class Sound {
   volume = 0.6;
+  music = true;
   private context: AudioContext | null = null;
   private untilBeep = 0;
+  private untilNote = 0;
+  private step = 0;
+  private note = 4;
 
   start(): void {
     try {
@@ -40,6 +44,30 @@ export class Sound {
     this.untilBeep = beepInterval(distance);
     this.tone(distance < 10 ? 1320 : 640 + 460 * Math.max(0, 1 - distance / 300), 0, 0.07, 0.16);
     return true;
+  }
+
+  /** 다섯 음으로 느리게 이어지는 배경음악. 매 프레임 부른다. */
+  updateMusic(dt: number): void {
+    if (!this.music) return;
+    this.untilNote -= dt;
+    if (this.untilNote > 0) return;
+    this.untilNote = 0.62;
+    const scale = [196, 220, 261.6, 293.7, 329.6, 392, 440, 523.3, 587.3];
+    if (this.step % 8 === 0) {
+      const root = [98, 110, 130.8, 98][(this.step / 8) % 4]!;
+      this.tone(root, 0, 4.6, 0.05);
+      this.tone(root * 1.5, 0.05, 4.2, 0.03);
+    }
+    // 쉼표를 섞어 비워 둔다.
+    if (this.step % 8 !== 7 && Math.random() < 0.62) {
+      this.note = Math.max(0, Math.min(scale.length - 1, this.note + Math.floor(Math.random() * 5) - 2));
+      this.tone(scale[this.note]!, 0, 1.5, 0.045, 'triangle');
+    }
+    this.step++;
+  }
+
+  firework(): void {
+    this.tone(120 + Math.random() * 60, 0, 0.5, 0.1);
   }
 
   pickup(): void {

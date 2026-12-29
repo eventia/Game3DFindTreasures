@@ -1,6 +1,10 @@
 # 사라진 국보를 찾아서
 
-서울 곳곳에 숨겨진 국보를 전파탐지기로 찾아 박물관에 돌려주는 3D 웹 게임입니다. 지금은 광화문~청계천 시험판입니다.
+서울 곳곳에 숨겨진 국보를 전파탐지기로 찾아 박물관에 돌려주는 3D 웹 게임입니다. 국보 12점, 명소 12곳, 지하철역 6곳이 있는 축소판 서울을 돌아다닙니다. PC와 휴대폰(가로 화면)에서 할 수 있습니다.
+
+![타이틀 화면](public/share.jpg)
+
+도난 사건, 등장인물, 서울국보박물관은 모두 허구입니다.
 
 **플레이:** https://eventia.github.io/Game3DFindTreasures/
 
@@ -20,7 +24,7 @@ npm run dev
 
 ## 검사
 
-`npm run typecheck`, `npm test`, `npm run build`, `npm run e2e` (e2e는 build 다음에 실행하며 Chrome이 필요합니다)
+`npm run typecheck`, `npm test`, `npm run build`, `npm run e2e` (e2e는 build 다음에 실행하며 Chrome이 필요합니다. `ALL_BROWSERS=1`을 주면 Edge, Firefox, WebKit도 검사합니다)
 
 ## 문서
 
