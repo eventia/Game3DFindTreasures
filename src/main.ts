@@ -18,6 +18,8 @@ import { SafeSpot } from './player/SafeSpot';
 import { element, Hud } from './ui/Hud';
 import { Perf } from './ui/Perf';
 import { areaName, BOUNDS, COLLIDERS, heightAt } from './world/layout';
+import { MuseumView } from './world/MuseumView';
+import { CASE_RANGE, CASES } from './world/sites';
 import { Stage } from './world/Stage';
 import { TreasureView } from './world/TreasureView';
 
@@ -27,6 +29,8 @@ const LEVEL_COLORS: Record<DetectorLevel, string> = {
 const DETECTOR_REFRESH = 0.2;
 const HELP_SECONDS = 25;
 const CONFIRM_SECONDS = 4;
+
+type ReturnPlace = { id: string; label: string; name: string; distance: number; range: number };
 
 const signalName = (signal: number) => `신호 ${String(signal).padStart(2, '0')}`;
 
@@ -42,6 +46,7 @@ class Game {
   readonly detective = new Detective();
   readonly loop = new FixedStep();
   readonly store = new SaveStore(TREASURES.map((t) => t.id));
+  readonly museum = new MuseumView(TREASURES.map((t) => t.id));
   readonly perf = new Perf(this.stage.renderer);
 
   player = new Player(START, this.world, heightAt);
@@ -66,7 +71,7 @@ class Game {
 
   constructor() {
     document.body.classList.toggle('touch', this.input.isTouch);
-    this.stage.scene.add(this.detective.root);
+    this.stage.scene.add(this.detective.root, this.museum.root);
     const settings = this.store.loadSettings();
     this.sound.volume = settings.volume;
     this.input.sensitivity = settings.sensitivity;
@@ -236,12 +241,38 @@ class Game {
     else element(focus[name]).focus();
   }
 
-  private get returnDistance(): number {
-    return Math.hypot(this.player.x - RETURN_POINT.x, this.player.z - RETURN_POINT.z);
+  private distanceTo(p: { x: number; z: number }): number {
+    return Math.hypot(this.player.x - p.x, this.player.z - p.z);
   }
 
-  private get atReturnPoint(): boolean {
-    return this.returnDistance <= RETURN_POINT.radius;
+  /** 가방 속 국보를 돌려줄 수 있는 가장 가까운 곳. 임시 반환소이거나 박물관의 제 번호 진열장이다. */
+  private get returnPlace(): ReturnPlace | null {
+    const { bag } = this.state;
+    if (bag.length === 0) return null;
+    const places: ReturnPlace[] = [
+      { id: bag[0]!, label: '반환소까지', name: '광화문 앞 반환소', distance: this.distanceTo(RETURN_POINT), range: RETURN_POINT.radius },
+      ...bag.map((id) => ({
+        id,
+        label: '박물관까지',
+        name: '박물관 진열장',
+        distance: this.distanceTo(CASES[TREASURES.findIndex((t) => t.id === id)]!),
+        range: CASE_RANGE,
+      })),
+    ];
+    return places.reduce((a, b) => (b.distance < a.distance ? b : a));
+  }
+
+  /** 돌려줄 것이 없는 반환소나 진열장 앞에서 보여줄 안내. */
+  private get placeNote(): { text: string; label: string; ready: boolean } | null {
+    const i = CASES.findIndex((c) => this.distanceTo(c) <= CASE_RANGE);
+    if (i >= 0) {
+      const { id, name, signal } = TREASURES[i]!;
+      const text = this.state.returned.includes(id) ? `${name} · 전시 중` : `${signalName(signal)}의 빈 진열장입니다`;
+      return { text, label: '반환', ready: false };
+    }
+    return this.distanceTo(RETURN_POINT) <= RETURN_POINT.radius
+      ? { text: '찾은 국보를 여기로 가져오세요', label: '반환', ready: false }
+      : null;
   }
 
   private interact(): void {
@@ -252,14 +283,14 @@ class Game {
       navigator.vibrate?.(120);
       this.openCard(found.id);
       this.save();
-    } else if (this.atReturnPoint) {
-      this.returnTreasure();
+    } else {
+      const place = this.returnPlace;
+      if (place && place.distance <= place.range) this.returnTreasure(place.id);
     }
   }
 
-  private returnTreasure(): void {
-    const id = this.state.returnOne(this.player);
-    if (id === null) return;
+  private returnTreasure(id: string): void {
+    if (this.state.returnOne(this.player, id) === null) return;
     this.sound.returned();
     this.save();
     this.hud.toast('국보 반환 완료', `${this.nameOf(id)} · 남은 국보 ${this.state.treasures.length - this.state.returned.length}점`);
@@ -345,15 +376,17 @@ class Game {
     this.untilRefresh -= dt;
     if (this.untilRefresh > 0) return;
     this.untilRefresh = DETECTOR_REFRESH;
-    const shown = distance ?? (this.state.bag.length > 0 ? this.returnDistance : null);
+    const place = this.returnPlace;
+    const shown = distance ?? place?.distance ?? null;
     this.level = shown === null ? 1 : levelFor(shown, this.level);
-    const title = target ? signalName(target.signal) : shown === null ? '남은 신호 없음' : '반환소까지';
+    const title = target ? signalName(target.signal) : place?.label ?? '남은 신호 없음';
     this.hud.setDetector(title, shown, this.level);
     this.detective.setLamp(LEVEL_COLORS[this.level]);
   }
 
   private updateHud(dt: number): void {
     const { state, player } = this;
+    const place = this.returnPlace;
     const near = LANDMARKS.map((l) => ({ l, d: Math.hypot(player.x - l.x, player.z - l.z) - l.radius })).sort((a, b) => a.d - b.d)[0]!;
     const goal = state.complete
       ? '모든 국보를 돌려주었습니다'
@@ -361,7 +394,7 @@ class Game {
         ? this.hints.levelOf(state.locked.id) > 0
           ? `${signalName(state.locked.signal)}: ${this.hintText(state.locked)}`
           : `목표: ${signalName(state.locked.signal)}의 국보를 찾으세요`
-        : '목표: 광화문 앞 반환소에 국보를 돌려주세요';
+        : `목표: ${place?.name ?? '박물관 진열장'}에 국보를 돌려주세요`;
     this.hud.setPlace(near.d < 0 ? near.l.name : areaName(player.x, player.z), goal);
     this.hud.setHintOffer(this.hints.available);
     this.hud.setCounts(`${state.returned.length} / ${state.treasures.length}`, `${state.bag.length} / ${BAG_CAPACITY}`);
@@ -371,14 +404,10 @@ class Game {
           ? { text: '가방이 가득 찼습니다. 먼저 돌려주세요', label: '줍기', ready: false }
           : { text: '국보 줍기', label: '줍기', ready: true },
       );
-    } else if (this.atReturnPoint) {
-      this.hud.setPrompt(
-        state.bag.length > 0
-          ? { text: `${this.nameOf(state.bag[0]!)} 돌려주기`, label: '반환', ready: true }
-          : { text: '찾은 국보를 여기로 가져오세요', label: '반환', ready: false },
-      );
+    } else if (place && place.distance <= place.range) {
+      this.hud.setPrompt({ text: `${this.nameOf(place.id)} 돌려주기`, label: '반환', ready: true });
     } else {
-      this.hud.setPrompt(null);
+      this.hud.setPrompt(this.placeNote);
     }
     this.hud.update(dt);
     if (state.playSeconds > HELP_SECONDS) element('help').classList.add('gone');
@@ -412,6 +441,7 @@ class Game {
     detective.root.visible = this.screens.current === 'title' || !this.camera.tooClose;
     const remaining = new Set(this.state.remaining.map((t) => t.id));
     for (const view of this.views) view.update(dt, this.time, player, remaining.has(view.treasure.id));
+    this.museum.update(this.time, player, this.state.returned, this.state.bag);
     stage.focus(player.x, player.z);
     if (this.screens.current === 'card') {
       this.cardTime += dt;

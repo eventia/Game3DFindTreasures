@@ -83,6 +83,30 @@ test('국보 12점을 찾아 세 점씩 돌려주면 시험판이 끝난다', as
   await expect(page.locator('#count-returned')).toHaveText('0 / 12');
 });
 
+test('박물관의 제 번호 진열장에 돌려주면 전시된다', async ({ page }, info) => {
+  const use = () => (info.project.name === 'mobile' ? page.locator('#use-button').click() : page.keyboard.press('e'));
+  await start(page);
+  const spots = await page.evaluate(() => window.game.state.treasures.slice(0, 2).map((t) => t.position));
+  for (const spot of spots) {
+    await goTo(page, spot.x - 1.2, spot.z);
+    await expect(page.locator('#prompt')).toHaveText(/국보 줍기/);
+    await use();
+    await page.locator('#card-button').click();
+  }
+  // 5번 진열장은 비어 있고, 2번 진열장에는 가방에 나중에 넣은 2번 국보를 넣을 수 있다.
+  await goTo(page, -50, 97.6);
+  await expect(page.locator('#prompt')).toHaveText(/신호 05의 빈 진열장/);
+  await goTo(page, -74, 97.6);
+  await expect(page.locator('#place-name')).toHaveText('서울국보박물관');
+  await expect(page.locator('#prompt')).toHaveText(/황남대총 북분 금관 돌려주기/);
+  await capture(page, info, 'museum-before.png');
+  await use();
+  await expect(page.locator('#count-returned')).toHaveText('1 / 12');
+  await expect(page.locator('#count-bag')).toHaveText('1 / 3');
+  await expect(page.locator('#prompt')).toHaveText(/황남대총 북분 금관 · 전시 중/);
+  await capture(page, info, 'museum-after.png');
+});
+
 test('새로고침해도 이어서 할 수 있고, 새 게임은 두 번 눌러야 시작된다', async ({ page }, info) => {
   await start(page);
   const spot = await page.evaluate(() => window.game.state.treasures[4]!.position);

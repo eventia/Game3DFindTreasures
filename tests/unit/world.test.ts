@@ -4,7 +4,8 @@ import { LANDMARKS, RETURN_POINT, START } from '../../src/data/landmarks';
 import { TREASURES } from '../../src/data/treasures';
 import { CollisionWorld } from '../../src/player/Collision';
 import { Player, PLAYER_RADIUS, RUN_SPEED } from '../../src/player/Player';
-import { INWANG, NAMSAN, RIVER_BRIDGES, SPANS, WADE_LIMIT, deckHeight, distanceToPath, groundAt, riverZ, shoreDistance } from '../../src/world/terrain';
+import { INWANG, NAMSAN, RIVER_BRIDGES, SPANS, TRAILS, WADE_LIMIT, deckHeight, distanceToPath, groundAt, riverZ, shoreDistance } from '../../src/world/terrain';
+import { BUKCHON, CASES, CASE_RANGE, FORTRESS, HOUSES, MUSEUM, SUNGNYEMUN, nearSite } from '../../src/world/sites';
 import { BOUNDS, BUILDINGS, COLLIDERS, GATE_ARCHES, PALACE, ROADS, TREES, areaName, heightAt } from '../../src/world/layout';
 
 const world = new CollisionWorld(COLLIDERS, BOUNDS);
@@ -58,7 +59,10 @@ describe('맵', () => {
   );
   it('반환소와 명소 안내 범위에 갈 수 있다', () => {
     expect(reachable(RETURN_POINT.x, RETURN_POINT.z, 3)).toBe(true);
-    for (const l of LANDMARKS) expect(l.radius).toBeGreaterThan(10);
+    for (const l of LANDMARKS) {
+      expect(l.radius).toBeGreaterThan(10);
+      expect(reachable(l.x, l.z, 3) || reachable(l.x, l.z + l.radius - 4, 3), l.name).toBe(true);
+    }
   });
   it('산꼭대기, 여의도, 강남까지 걸어서 갈 수 있다', () => {
     for (const [px, pz] of [[NAMSAN.x, NAMSAN.z], [INWANG.x, INWANG.z], [-400, 212], [60, 330], [370, 330], [-380, 330], [530, 60], [-530, 380]] as const)
@@ -77,6 +81,28 @@ describe('맵', () => {
           expect(reachable(x, z, 1.5), `${x.toFixed()}, ${z.toFixed()}`).toBe(true);
         }
       }
+  });
+  it('박물관 진열장 12개 앞에 모두 설 수 있다', () => {
+    expect(CASES).toHaveLength(12);
+    for (const c of CASES)
+      for (const s of [-1, 1]) expect(reachable(c.x, c.z + s * (CASE_RANGE - 0.8), 0.8), `${c.x}, ${c.z}`).toBe(true);
+    // 진열장 앞에 섰을 때 옆 진열장과 헷갈리지 않는다.
+    for (const [i, a] of CASES.entries())
+      for (const b of CASES.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(CASE_RANGE * 2);
+  });
+  it('인왕산 성벽 양쪽에 모두 갈 수 있다', () => {
+    const [x, z] = FORTRESS[0][70]!;
+    expect(reachable(x - 5, z, 2)).toBe(true);
+    expect(reachable(x + 5, z, 2)).toBe(true);
+  });
+  it('명소 시설이 건물, 도로, 산책로와 겹치지 않는다', () => {
+    for (const b of BUILDINGS) expect(nearSite(b.x, b.z, Math.max(b.w, b.d) / 2)).toBe(false);
+    for (const line of FORTRESS)
+      for (const [x, z] of line) for (const t of TRAILS) expect(distanceToPath(x, z, t)).toBeGreaterThan(2.4);
+    for (const h of HOUSES) {
+      expect(h.x - h.w / 2).toBeGreaterThan(BUKCHON.minX);
+      for (const r of ROADS) expect(distanceToPath(h.x, h.z, r.path)).toBeGreaterThan(r.width / 2 + h.w / 2);
+    }
   });
   it('강 한가운데에는 갈 수 없다', () => {
     for (const x of [-200, -60, 200, 300, 480]) expect(reachable(x, riverZ(x), 3)).toBe(false);
@@ -135,6 +161,11 @@ describe('이동과 충돌', () => {
     expect(run({ x: PALACE.x, z: -255 }, Math.PI, 4).z).toBeLessThan(-285);
     const wall = PALACE.x + (GATE_ARCHES[0].x + GATE_ARCHES[1].x) / 2;
     expect(run({ x: wall, z: -262 }, Math.PI, 4).z).toBeGreaterThan(PALACE.z + PALACE.gateDepth / 2);
+  });
+  it('숭례문 홍예문과 박물관 문은 지나가고 박물관 벽은 막힌다', () => {
+    expect(run({ x: SUNGNYEMUN.x, z: SUNGNYEMUN.z + 14 }, Math.PI, 4).z).toBeLessThan(SUNGNYEMUN.z - 8);
+    expect(run({ x: MUSEUM.x, z: MUSEUM.z - 34 }, 0, 3).z).toBeGreaterThan(MUSEUM.z - 12);
+    expect(run({ x: MUSEUM.x + 17.5, z: MUSEUM.z - 32 }, 0, 3).z).toBeLessThan(MUSEUM.z - MUSEUM.d / 2);
   });
   it('청계천에는 빠지지 않고 다리로는 건넌다', () => {
     expect(run({ x: 60, z: -196 }, 0, 3).z).toBeLessThan(-190);

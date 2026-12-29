@@ -57,6 +57,16 @@ export class Builder {
     return chunk;
   }
 
+  /** 면의 방향에 따라 색에 명암을 넣는다. 빛 계산을 하지 않는 실내 재질과 함께 쓴다. */
+  bakeShade(): this {
+    for (const { normal: n, color: c } of this.chunks.values())
+      for (let i = 0; i < c.length; i += 3) {
+        const shade = 0.8 + 0.14 * n[i + 1]! + 0.1 * Math.abs(n[i + 2]!);
+        for (let k = 0; k < 3; k++) c[i + k]! *= shade;
+      }
+    return this;
+  }
+
   build(material: THREE.Material = SOLID): THREE.Group {
     const group = new THREE.Group();
     for (const chunk of this.chunks.values()) {
@@ -73,6 +83,8 @@ export class Builder {
 }
 
 export const SOLID = new THREE.MeshLambertMaterial({ vertexColors: true });
+/** 실내용. 바깥 햇빛의 영향을 받지 않고 bakeShade로 넣은 명암만 쓴다. */
+export const INDOOR = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
 export const SOLID_DOUBLE = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
 /** 나무용. 카메라와 플레이어 사이에 들어온 잎을 점점이 비워 시야를 막지 않게 한다. */

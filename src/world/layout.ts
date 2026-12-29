@@ -10,6 +10,8 @@ import {
   riverHalfWidth, riverZ, shoreDistance, SPANS, spanAt, STREAM, TRAILS, YEOUIDO, type Path,
 } from './terrain';
 
+import { BUKCHON, inMuseum, nearSite, SITE_COLLIDERS } from './sites';
+
 export { BOUNDS, BRIDGES, BRIDGE_WIDTH, STREAM, heightAt };
 
 export type Road = { path: Path; width: number };
@@ -75,6 +77,7 @@ function canBuild(x: number, z: number, margin: number): boolean {
   if (groundAt(x, z) !== 0 || Math.hypot(x - NAMSAN.x, z - NAMSAN.z) < 101 + margin) return false;
   if (Math.hypot(x - INWANG.x, z - INWANG.z) < 154 + margin) return false;
   if (RESERVED.some((r) => Math.hypot(x - r.x, z - r.z) < r.r + margin)) return false;
+  if (x > BUKCHON.minX - margin && x < BUKCHON.maxX + margin && z > BUKCHON.minZ - margin && z < BUKCHON.maxZ + margin) return false;
   return ROADS.every((r) => distanceToPath(x, z, r.path) >= r.width / 2 + 3 + margin);
 }
 
@@ -119,7 +122,7 @@ function createRocks(): Rock[] {
     const r = 2 + random() * 4;
     const x = INWANG.x + Math.cos(a) * distance;
     const z = INWANG.z + Math.sin(a) * distance;
-    if (onTrail(x, z, r + 3) || list.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 2)) continue;
+    if (onTrail(x, z, r + 3) || nearSite(x, z, r + 1) || list.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 2)) continue;
     list.push({ x, z, r });
   }
   return list;
@@ -144,7 +147,7 @@ function createTrees(): Tree[] {
   for (let i = 0; i < 10; i++) add(PALACE.x + (i % 2 ? 1 : -1) * (47 + random() * 6), -284 - i * 5.5, 1.3);
 
   const inTheWay = (x: number, z: number) =>
-    onTrail(x, z, 4) || onRoad(x, z, 2) || spanAt(x, z) !== null || ROCKS.some((r) => Math.hypot(r.x - x, r.z - z) < r.r + 1.5);
+    onTrail(x, z, 4) || onRoad(x, z, 2) || nearSite(x, z, 2.5) || spanAt(x, z) !== null || ROCKS.some((r) => Math.hypot(r.x - x, r.z - z) < r.r + 1.5);
   const scatter = (count: number, size: number, place: () => [number, number], ok: (x: number, z: number) => boolean) => {
     for (let i = 0, made = 0; i < count * 6 && made < count; i++) {
       const [x, z] = place();
@@ -181,7 +184,7 @@ function createTrees(): Tree[] {
       for (const s of [-1, 1]) {
         const x = from[0] + ux * t - uz * s * (road.width / 2 + 1.6);
         const z = from[1] + uz * t + ux * s * (road.width / 2 + 1.6);
-        if (onRoad(x, z, 1) || shoreDistance(x, z) < 20 || groundAt(x, z) !== 0 || z < -150) continue;
+        if (onRoad(x, z, 1) || nearSite(x, z, 2) || shoreDistance(x, z) < 20 || groundAt(x, z) !== 0 || z < -150) continue;
         add(x, z, 0.95);
       }
     }
@@ -192,7 +195,7 @@ function createTrees(): Tree[] {
 export const TREES: readonly Tree[] = createTrees();
 
 function createColliders(): Collider[] {
-  const list: Collider[] = [];
+  const list: Collider[] = [...SITE_COLLIDERS];
   const box = (x: number, z: number, w: number, d: number, h: number) =>
     list.push({ kind: 'box', x, z, hw: w / 2, hd: d / 2, h });
   const circle = (x: number, z: number, r: number, h: number) => list.push({ kind: 'circle', x, z, r, h });
@@ -242,6 +245,8 @@ export const COLLIDERS: readonly Collider[] = createColliders();
 /** 힌트와 정보 카드, 화면 왼쪽 위에 쓰는 동네 이름. */
 export function areaName(x: number, z: number): string {
   const { x: px, z: pz } = PALACE;
+  if (inMuseum(x, z)) return '서울국보박물관';
+  if (x > BUKCHON.minX && x < BUKCHON.maxX && z > BUKCHON.minZ && z < BUKCHON.maxZ) return '북촌';
   if (Math.hypot(x - NAMSAN.x, z - NAMSAN.z) < 92) return '남산';
   if (Math.hypot(x - INWANG.x, z - INWANG.z) < 150) return '인왕산';
   if (z > -150) return southName(x, z);

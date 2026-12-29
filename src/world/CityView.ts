@@ -4,6 +4,7 @@ import { RETURN_POINT } from '../data/landmarks';
 import { Brush, Builder, FOLIAGE, SOLID } from '../models/Builder';
 import { hall, roof } from '../models/hanok';
 import { createLand } from './LandView';
+import { createLandmarks } from './LandmarkView';
 import { BRIDGES, BRIDGE_WIDTH, BUILDINGS, GATE_ARCHES, PALACE, ROCKS, STREAM, TREES } from './layout';
 import { groundAt } from './terrain';
 
@@ -24,7 +25,7 @@ export function createCity(treeDistance: number): City {
     }
     root.add(group);
   };
-  root.add(createLand());
+  root.add(createLand(), createLandmarks());
   add(createBuildings(), 900);
 
   const detail = new Builder(110);

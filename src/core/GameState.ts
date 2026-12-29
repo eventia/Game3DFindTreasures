@@ -95,10 +95,11 @@ export class GameState {
     return treasure;
   }
 
-  /** 가방에 먼저 넣은 국보부터 하나씩 돌려준다. */
-  returnOne(player: Point3): string | null {
-    const id = this.bag.shift();
-    if (id === undefined) return null;
+  /** 하나를 돌려준다. id를 주지 않으면 가방에 먼저 넣은 것부터다. */
+  returnOne(player: Point3, id = this.bag[0]): string | null {
+    const index = id === undefined ? -1 : this.bag.indexOf(id);
+    if (id === undefined || index < 0) return null;
+    this.bag.splice(index, 1);
     this.returned.push(id);
     // 다 돌려주면 반환소 안내를 끝내고 다음 국보를 찾게 한다.
     if (this.bag.length === 0 && this.lockedId === null) this.lockNearest(player);
