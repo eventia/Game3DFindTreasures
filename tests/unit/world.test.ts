@@ -4,7 +4,7 @@ import { LANDMARKS, RETURN_POINT, START } from '../../src/data/landmarks';
 import { TREASURES } from '../../src/data/treasures';
 import { CollisionWorld } from '../../src/player/Collision';
 import { Player, PLAYER_RADIUS, RUN_SPEED } from '../../src/player/Player';
-import { BOUNDS, BUILDINGS, COLLIDERS, GATE_ARCHES, PALACE, heightAt } from '../../src/world/layout';
+import { BOUNDS, BUILDINGS, COLLIDERS, GATE_ARCHES, PALACE, areaName, heightAt } from '../../src/world/layout';
 
 const world = new CollisionWorld(COLLIDERS, BOUNDS);
 
@@ -107,10 +107,25 @@ describe('국보 배치', () => {
     expect(key(5)).toBe(key(5));
     expect(new Set(Array.from({ length: 40 }, (_, i) => key(i))).size).toBeGreaterThan(5);
   });
-  it('국보끼리 60 m 이상 떨어진다', () => {
-    for (let seed = 0; seed < 200; seed++) {
-      const [a, b] = chooseSpots(TREASURES, seed).map((c) => c.spot);
-      expect(Math.hypot(a!.x - b!.x, a!.z - b!.z)).toBeGreaterThanOrEqual(MIN_TREASURE_GAP);
+  it('국보 12점의 번호와 이름이 겹치지 않고 빠진 내용이 없다', () => {
+    expect(TREASURES.map((t) => t.signal)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+    for (const key of ['id', 'name'] as const) expect(new Set(TREASURES.map((t) => t[key])).size).toBe(12);
+    for (const t of TREASURES) {
+      for (const text of [t.era, t.holder, t.description]) expect(text.length).toBeGreaterThan(1);
+      expect(t.sourceUrl).toMatch(/^https:/);
     }
+  });
+  it('어떤 시드에서도 국보끼리 충분히 떨어진다', () => {
+    for (let seed = 0; seed < 300; seed++) {
+      const spots = chooseSpots(TREASURES, seed).map((c) => c.spot);
+      for (const [i, a] of spots.entries())
+        for (const b of spots.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(MIN_TREASURE_GAP);
+    }
+  });
+  it('힌트로 쓰는 동네 이름이 한곳에 몰리지 않는다', () => {
+    const count = new Map<string, number>();
+    for (const s of TREASURES.flatMap((t) => t.spots)) count.set(areaName(s.x, s.z), (count.get(areaName(s.x, s.z)) ?? 0) + 1);
+    expect(count.size).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...count.values())).toBeLessThanOrEqual(7);
   });
 });

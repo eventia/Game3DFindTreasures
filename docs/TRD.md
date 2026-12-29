@@ -92,7 +92,7 @@ docs/              기획 문서
 
 - `spots.ts`에 국보마다 후보 위치 3곳, 모두 36곳을 적는다.
 - 새 게임 때 만든 시드로 하나씩 고른다. 시드를 저장하므로 다시 켜도 위치가 같다.
-- 국보끼리 최소 60 m 떨어지게 한다. 후보를 고를 때 이 조건을 만족하는 조합만 쓴다.
+- 국보끼리 최소 60 m 떨어지게 한다. 시험판은 구역이 좁아 40 m를 쓴다. 후보를 고를 때 이 조건을 만족하는 조합만 쓴다.
 - 자동 테스트가 박물관에서 36곳 모두에 걸어서 갈 수 있는지 격자 길찾기로 검사한다.
 
 ### 4.3 충돌
@@ -110,7 +110,7 @@ type Treasure = {
   holder: string; description: string; sourceUrl: string;
   spots: [Spot, Spot, Spot];
 };
-type Spot = { x: number; z: number; nearLandmark: string };
+type Spot = { x: number; z: number }; // 동네 이름은 areaName(x, z)로 구한다
 type Landmark = {
   id: string; name: string; description: string; sourceUrl: string;
   x: number; z: number; radius: number;
@@ -118,9 +118,11 @@ type Landmark = {
 type SaveV1 = {
   version: 1; seed: number; playSeconds: number;
   player: { x: number; z: number; yaw: number };
-  lockedSignal: number | null;
+  lockedId: string | null; // null이면 반환 장소를 가리킨다
   bag: string[]; returned: string[];
-  landmarks: string[]; stations: string[];
+  landmarks: string[];
+  hints: Record<string, 0 | 1 | 2>;
+  // 지하철역(stations)은 M4에서 추가한다
 };
 ```
 
@@ -137,6 +139,7 @@ type SaveV1 = {
 | 달리기 | Shift 누르기 | 달리기 버튼(켜고 끄기) |
 | 줍기·대화 | E | 줍기 버튼(가까이 가면 활성화) |
 | 신호 바꾸기 | Q | 신호 버튼 |
+| 힌트 보기(제안됐을 때) | H | 힌트 버튼 |
 | 지도 | M | 메뉴 |
 | 도감 | C | 메뉴 |
 | 일시정지 | Esc | 메뉴 |

@@ -145,3 +145,19 @@ function createColliders(): Collider[] {
 }
 
 export const COLLIDERS: readonly Collider[] = createColliders();
+
+/** 힌트와 정보 카드에 쓰는 동네 이름. */
+export function areaName(x: number, z: number): string {
+  const { x: px, z: pz } = PALACE;
+  if (Math.abs(x - px) < 55 && z < pz - PALACE.gateDepth / 2) return '경복궁 안';
+  if (Math.abs(x - px) < 25 && z < -222) return '광화문 앞';
+  if (Math.abs(z - -215) <= 9) return x < px ? '광화문 네거리 서쪽 큰길' : x < 50 ? '종로 서쪽 큰길' : '종로 동쪽 큰길';
+  if (z < -224) {
+    if (x < px) return '경복궁 서쪽 동네';
+    return x < 0 ? '경복궁 동쪽 담장 근처' : x < 110 ? '종로 북쪽 동네' : '종로 북동쪽 동네';
+  }
+  if (z > -167) return x < -80 ? '세종대로 남쪽 끝' : x < 50 ? '남산 아랫길 서쪽' : '남산 아랫길 동쪽';
+  if (x < STREAM.x0) return '세종대로 서쪽 골목';
+  const side = z < STREAM.z ? '북쪽' : '남쪽';
+  return `청계천 ${x < 50 ? '서쪽' : '동쪽'} 구간, 물길 ${side}`;
+}

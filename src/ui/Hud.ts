@@ -27,6 +27,7 @@ export class Hud {
   private readonly distance = element('distance');
   private readonly level = element('level');
   private readonly useButton = element('use-button');
+  private readonly hintButton = element('hint-button');
   private toastLeft = 0;
 
   show(visible: boolean): void {
@@ -36,6 +37,10 @@ export class Hud {
   setPlace(name: string, goal: string): void {
     setText(this.placeName, name);
     setText(this.goal, goal);
+  }
+
+  setHintOffer(visible: boolean): void {
+    if (this.hintButton.hidden === visible) this.hintButton.hidden = !visible;
   }
 
   setCounts(returned: string, bag: string): void {

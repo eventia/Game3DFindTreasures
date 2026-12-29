@@ -6,6 +6,9 @@ export const BEAM_RANGE = 15;
 
 export type PlacedTreasure = { id: string; signal: number; position: Point3 };
 
+/** 저장했다가 되살리는 진행 상황. */
+export type Progress = { bag: string[]; returned: string[]; lockedId: string | null; playSeconds: number };
+
 /** 진행 상태와 규칙. 3D 화면을 전혀 모른다. */
 export class GameState {
   readonly bag: string[] = [];
@@ -14,7 +17,16 @@ export class GameState {
   lockedId: string | null = null;
   playSeconds = 0;
 
-  constructor(readonly treasures: readonly PlacedTreasure[]) {}
+  constructor(
+    readonly treasures: readonly PlacedTreasure[],
+    progress?: Progress,
+  ) {
+    if (!progress) return;
+    this.bag.push(...progress.bag);
+    this.returned.push(...progress.returned);
+    this.lockedId = progress.lockedId;
+    this.playSeconds = progress.playSeconds;
+  }
 
   /** 아직 길에 남아 있는 국보. 신호 번호 순서. */
   get remaining(): PlacedTreasure[] {

@@ -3,6 +3,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 type TestGame = {
   player: { x: number; z: number; teleport(x: number, z: number): void };
   camera: { yaw: number };
+  hints: { update(dt: number, targetId: string | null, distance: number): boolean };
   state: { treasures: { id: string; position: { x: number; z: number } }[]; lockedId: string | null };
 };
 declare global {
@@ -40,46 +41,114 @@ const drawnColors = (page: Page) =>
     return seen.size;
   });
 
-test('국보 두 점을 찾아 돌려주면 시험판이 끝난다', async ({ page }, info) => {
+test('국보 12점을 찾아 세 점씩 돌려주면 시험판이 끝난다', async ({ page }, info) => {
   const touch = info.project.name === 'mobile';
   const use = () => (touch ? page.locator('#use-button').click() : page.keyboard.press('e'));
   await capture(page, info, '1-title.png');
   await start(page);
   await expect(page.locator('#hud')).toBeVisible();
   await expect(page.locator('#distance')).toHaveText(/^\d+$/);
-  await page.waitForTimeout(500);
   await capture(page, info, '2-explore.png');
 
   const spots = await page.evaluate(() => window.game.state.treasures.map((t) => t.position));
+  expect(spots).toHaveLength(12);
   for (const [i, spot] of spots.entries()) {
-    await goTo(page, spot.x - 1.5, spot.z);
+    const held = (i % 3) + 1;
+    await goTo(page, spot.x - 1.2, spot.z);
     await expect(page.locator('#prompt')).toHaveText(/국보 줍기/);
-    await page.waitForTimeout(700);
-    await capture(page, info, `3-found-${i}.png`);
+    if (i === 0) await capture(page, info, '3-found.png');
     await use();
     await expect(page.locator('#card')).toBeVisible();
-    await expect(page.locator('#card-button')).toHaveText(`가방에 넣기 (${i + 1} / 3)`);
+    await expect(page.locator('#card-button')).toHaveText(`가방에 넣기 (${held} / 3)`);
     await expect.poll(() => drawnColors(page), { message: '카드에 국보 모형이 그려져야 한다' }).toBeGreaterThan(20);
-    await page.waitForTimeout(300);
-    await capture(page, info, `4-card-${i}.png`);
+    await capture(page, info, `card-${String(i + 1).padStart(2, '0')}.png`);
     await page.locator('#card-button').click();
     await expect(page.locator('#card')).toBeHidden();
+    if (held < 3) continue;
+
+    // 가방이 가득 차면 탐지기가 반환소까지의 거리를 보여준다.
+    await expect(page.locator('#signal')).toHaveText('반환소까지');
+    const toBooth = Math.hypot(spot.x - 1.2 + 112, spot.z + 244);
+    await expect.poll(async () => Math.abs(Number(await page.locator('#distance').textContent()) - toBooth)).toBeLessThan(3);
+    await goTo(page, -112, -241.5);
+    await expect(page.locator('#prompt')).toHaveText(/돌려주기/);
+    for (let k = 0; k < 3; k++) {
+      await use();
+      await expect(page.locator('#count-returned')).toHaveText(`${i - 1 + k} / 12`);
+    }
   }
-  // 모두 주우면 탐지기가 반환소까지의 거리를 보여준다.
-  await expect(page.locator('#signal')).toHaveText('반환소까지');
-  const toBooth = Math.hypot(spots[1]!.x - 1.5 + 112, spots[1]!.z + 244);
-  await expect.poll(async () => Math.abs(Number(await page.locator('#distance').textContent()) - toBooth)).toBeLessThan(2);
-  await capture(page, info, '5-go-back.png');
-  await goTo(page, -112, -241.5);
-  await expect(page.locator('#distance')).toHaveText(/^[23]$/);
-  await expect(page.locator('#prompt')).toHaveText(/돌려주기/);
-  await use();
-  await expect(page.locator('#count-returned')).toHaveText('1 / 2');
-  await capture(page, info, '5-return.png');
-  await use();
   await expect(page.locator('#complete')).toBeVisible();
+  await capture(page, info, '9-complete.png');
   await page.locator('#again-button').click();
-  await expect(page.locator('#count-returned')).toHaveText('0 / 2');
+  await expect(page.locator('#count-returned')).toHaveText('0 / 12');
+});
+
+test('새로고침해도 이어서 할 수 있고, 새 게임은 두 번 눌러야 시작된다', async ({ page }, info) => {
+  await start(page);
+  const spot = await page.evaluate(() => window.game.state.treasures[4]!.position);
+  await goTo(page, spot.x - 1.2, spot.z);
+  await expect(page.locator('#prompt')).toHaveText(/국보 줍기/);
+  if (info.project.name === 'mobile') await page.locator('#use-button').click();
+  else await page.keyboard.press('e');
+  await page.locator('#card-button').click();
+  await expect(page.locator('#count-bag')).toHaveText('1 / 3');
+  await goTo(page, 20, -185);
+  const before = await page.evaluate(() => ({ spots: window.game.state.treasures, locked: window.game.state.lockedId }));
+
+  await page.goto('./?test');
+  await expect(page.locator('#continue-save-button')).toBeVisible();
+  await capture(page, info, 'title-saved.png');
+  await page.locator('#continue-save-button').click();
+  await expect(page.locator('#count-bag')).toHaveText('1 / 3');
+  expect(await page.evaluate(() => ({ spots: window.game.state.treasures, locked: window.game.state.lockedId }))).toEqual(before);
+  const at = await position(page);
+  expect(Math.hypot(at.x - 20, at.z + 185)).toBeLessThan(1);
+
+  await page.goto('./?test');
+  await start(page);
+  await expect(page.locator('#title')).toBeVisible();
+  await expect(page.locator('#start-button')).toHaveText(/한 번 더/);
+  await start(page);
+  await expect(page.locator('#count-bag')).toHaveText('0 / 3');
+});
+
+test('저장이 깨져 있으면 새 게임으로 시작한다', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('find-treasures:save', '{"version":1,"bag":'));
+  await page.goto('./?test');
+  await expect(page.locator('#continue-save-button')).toBeHidden();
+  await start(page);
+  await expect(page.locator('#distance')).toHaveText(/^\d+$/);
+});
+
+test('오래 헤매면 힌트를 받을 수 있다', async ({ page }, info) => {
+  await start(page);
+  await expect(page.locator('#distance')).toHaveText(/^\d+$/);
+  await expect(page.locator('#hint-button')).toBeHidden();
+  const stall = () => page.evaluate(() => window.game.hints.update(121, window.game.state.lockedId, 999));
+  const take = () => (info.project.name === 'mobile' ? page.locator('#hint-button').click() : page.keyboard.press('h'));
+  await stall();
+  await expect(page.locator('#hint-button')).toBeVisible();
+  await capture(page, info, 'hint-offer.png');
+  await take();
+  await expect(page.locator('#hint-button')).toBeHidden();
+  await expect(page.locator('#goal')).toHaveText(/^신호 \d\d: \S+/);
+  await expect(page.locator('#goal')).not.toHaveText(/여기서/);
+  await stall();
+  await take();
+  await expect(page.locator('#goal')).toHaveText(/여기서 (동|서|남|북)/);
+  await capture(page, info, 'hint-taken.png');
+});
+
+test('물길에 빠지면 안전한 곳으로 돌아온다', async ({ page }) => {
+  await start(page);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    window.game.player.x = 60; // 청계천 한가운데
+    window.game.player.z = -185;
+  });
+  await expect(page.locator('#toast')).toHaveText(/안전한 곳으로/);
+  const at = await position(page);
+  expect(Math.hypot(at.x + 127, at.z + 236)).toBeLessThan(3);
 });
 
 test('직접 움직이면 거리 숫자가 바뀐다', async ({ page }, info) => {

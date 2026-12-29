@@ -2,8 +2,10 @@ import './ui/style.css';
 import { Sound } from './audio/Sound';
 import { distanceBetween, levelFor, type DetectorLevel } from './core/Detector';
 import { FixedStep } from './core/FixedStep';
-import { BAG_CAPACITY, GameState } from './core/GameState';
+import { BAG_CAPACITY, GameState, type PlacedTreasure } from './core/GameState';
+import { directionName, Hints } from './core/Hints';
 import { chooseSpots, type ChosenSpot } from './core/Placement';
+import { SaveStore, type SaveData } from './core/Save';
 import { Screens, type ScreenName } from './core/Screens';
 import { LANDMARKS, RETURN_POINT, START } from './data/landmarks';
 import { TREASURES } from './data/treasures';
@@ -12,9 +14,10 @@ import { Detective } from './models/Detective';
 import { CollisionWorld } from './player/Collision';
 import { FollowCamera } from './player/FollowCamera';
 import { Player } from './player/Player';
+import { SafeSpot } from './player/SafeSpot';
 import { element, Hud } from './ui/Hud';
 import { Perf } from './ui/Perf';
-import { BOUNDS, COLLIDERS, heightAt } from './world/layout';
+import { areaName, BOUNDS, COLLIDERS, heightAt } from './world/layout';
 import { Stage } from './world/Stage';
 import { TreasureView } from './world/TreasureView';
 
@@ -23,6 +26,7 @@ const LEVEL_COLORS: Record<DetectorLevel, string> = {
 };
 const DETECTOR_REFRESH = 0.2;
 const HELP_SECONDS = 25;
+const CONFIRM_SECONDS = 4;
 
 const signalName = (signal: number) => `신호 ${String(signal).padStart(2, '0')}`;
 
@@ -37,14 +41,20 @@ class Game {
   readonly world = new CollisionWorld(COLLIDERS, BOUNDS);
   readonly detective = new Detective();
   readonly loop = new FixedStep();
+  readonly store = new SaveStore(TREASURES.map((t) => t.id));
   readonly perf = new Perf(this.stage.renderer);
 
   player = new Player(START, this.world, heightAt);
   camera = new FollowCamera(START.yaw, this.world, heightAt);
+  safeSpot = new SafeSpot(this.world, heightAt, START);
+  hints = new Hints();
   chosen: ChosenSpot[] = [];
   state = new GameState([]);
   views: TreasureView[] = [];
 
+  private seed = 0;
+  /** 시작했거나 이어서 하는 중일 때만 저장한다. 타이틀만 보고 나가면 이전 저장을 건드리지 않는다. */
+  private playing = false;
   private visited = new Set<string>();
   private level: DetectorLevel = 1;
   private untilRefresh = 0;
@@ -57,33 +67,86 @@ class Game {
   constructor() {
     document.body.classList.toggle('touch', this.input.isTouch);
     this.stage.scene.add(this.detective.root);
-    const seed = query.get('seed');
-    this.newGame(seed === null ? undefined : Number(seed));
+    const settings = this.store.loadSettings();
+    this.sound.volume = settings.volume;
+    this.input.sensitivity = settings.sensitivity;
+    this.setUp(this.store.load());
     this.bind();
     this.resize();
     this.showScreen('title');
     this.stage.renderer.setAnimationLoop((now) => this.frame(now));
   }
 
-  newGame(seed = Math.floor(Math.random() * 2 ** 31)): void {
+  /** 저장이 있으면 되살리고, 없으면 새 게임을 준비한다. */
+  private setUp(saved: SaveData | null): void {
+    const fixed = query.get('seed');
+    this.seed = saved?.seed ?? (fixed === null ? Math.floor(Math.random() * 2 ** 31) : Number(fixed));
     for (const view of this.views) this.stage.scene.remove(view.root);
-    this.chosen = chooseSpots(TREASURES, seed);
+    this.chosen = chooseSpots(TREASURES, this.seed);
     this.state = new GameState(
       this.chosen.map(({ treasure, spot }) => ({
         id: treasure.id,
         signal: treasure.signal,
         position: { x: spot.x, y: heightAt(spot.x, spot.z), z: spot.z },
       })),
+      saved ?? undefined,
     );
     this.views = this.state.treasures.map((t) => new TreasureView(t));
     this.stage.scene.add(...this.views.map((v) => v.root));
-    this.player = new Player(START, this.world, heightAt);
-    this.camera = new FollowCamera(START.yaw, this.world, heightAt);
+    this.safeSpot = new SafeSpot(this.world, heightAt, START);
+    const start = saved && this.safeSpot.isSafe(saved.player.x, saved.player.z) ? saved.player : START;
+    this.player = new Player(start, this.world, heightAt);
+    this.camera = new FollowCamera(start.yaw, this.world, heightAt);
     this.resize();
-    this.state.lockNearest(this.player);
-    this.visited.clear();
+    this.hints = new Hints(saved?.hints);
+    if (!saved) this.state.lockNearest(this.player);
+    this.visited = new Set(saved?.landmarks);
     this.level = 1;
     this.untilRefresh = 0;
+  }
+
+  private startNew(): void {
+    this.setUp(null);
+    this.resume();
+    this.save();
+  }
+
+  private save(): void {
+    if (!this.playing) return;
+    const { state, player } = this;
+    this.store.save({
+      version: 1,
+      seed: this.seed,
+      playSeconds: state.playSeconds,
+      player: { x: player.x, z: player.z, yaw: player.yaw },
+      bag: state.bag,
+      returned: state.returned,
+      lockedId: state.lockedId,
+      landmarks: [...this.visited],
+      hints: this.hints.toJSON(),
+    });
+  }
+
+  /** 저장이 지워지는 버튼은 두 번 눌러야 동작한다. */
+  private confirmTwice(id: string, needed: () => boolean, run: () => void): void {
+    const button = element(id);
+    const label = button.textContent;
+    let timer: number | undefined;
+    const restore = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      button.textContent = label;
+    };
+    button.addEventListener('click', () => {
+      if (timer === undefined && needed()) {
+        button.textContent = '진행 상황이 지워집니다. 한 번 더 누르세요';
+        timer = window.setTimeout(restore, CONFIRM_SECONDS * 1000);
+        return;
+      }
+      restore();
+      run();
+    });
+    this.screens.onChange(restore);
   }
 
   private resize(): void {
@@ -93,8 +156,11 @@ class Game {
   private bind(): void {
     window.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.screens.go('pause');
+      if (!document.hidden) return;
+      this.screens.go('pause');
+      this.save();
     });
+    window.addEventListener('pagehide', () => this.save());
     this.screens.onChange((next) => this.showScreen(next));
     this.input.onPointerLost = () => this.screens.go('pause');
     this.input.onAction = (action) => {
@@ -104,24 +170,36 @@ class Game {
         else if (screen === 'card') this.resume();
       } else if (action === 'signal' && screen === 'explore') {
         this.changeSignal();
+      } else if (action === 'hint' && screen === 'explore') {
+        this.takeHint();
       } else if (action === 'pause') {
         if (screen === 'explore') this.screens.go('pause');
         else if (screen === 'card') this.resume();
       }
     };
     const click = (id: string, run: () => void) => element(id).addEventListener('click', run);
-    click('start-button', () => this.resume());
+    const saved = this.store.load();
+    if (saved) {
+      element('continue-save-button').hidden = false;
+      element('save-summary').textContent = `국보 ${saved.returned.length} / ${TREASURES.length}`;
+      element('start-button').textContent = '새 게임';
+      element('start-button').classList.remove('primary');
+    }
+    click('continue-save-button', () => this.resume());
+    this.confirmTwice('start-button', () => saved !== null, () => this.startNew());
+    this.confirmTwice('restart-button', () => true, () => this.startNew());
+    click('again-button', () => this.startNew());
+    click('hint-button', () => this.takeHint());
+    click('rescue-button', () => {
+      this.player.teleport(START.x, START.z);
+      this.resume();
+    });
     click('resume-button', () => this.resume());
     click('continue-button', () => this.resume());
     click('card-button', () => this.resume());
     click('use-button', () => this.interact());
     click('signal-button', () => this.changeSignal());
     click('pause-button', () => this.screens.go('pause'));
-    for (const id of ['restart-button', 'again-button'])
-      click(id, () => {
-        this.newGame();
-        this.resume();
-      });
     const perf = element<HTMLInputElement>('show-perf');
     perf.checked = query.has('perf');
     this.perf.show(perf.checked);
@@ -132,11 +210,16 @@ class Game {
     sensitivity.value = String(this.input.sensitivity * 100);
     volume.addEventListener('input', () => (this.sound.volume = Number(volume.value) / 100));
     volume.addEventListener('change', () => this.sound.click());
+    for (const slider of [volume, sensitivity])
+      slider.addEventListener('change', () =>
+        this.store.saveSettings({ volume: this.sound.volume, sensitivity: this.input.sensitivity }),
+      );
     sensitivity.addEventListener('input', () => (this.input.sensitivity = Number(sensitivity.value) / 100));
   }
 
   private resume(): void {
     this.sound.start();
+    this.playing = true;
     if (this.screens.go('explore')) this.input.capture();
   }
 
@@ -147,7 +230,8 @@ class Game {
     this.input.enabled = name === 'explore';
     if (name !== 'explore') this.input.release();
     if (name !== 'card') this.stage.closePreview();
-    const focus = { title: 'start-button', card: 'card-button', pause: 'resume-button', complete: 'again-button' } as const;
+    if (name === 'pause' || name === 'complete') this.save();
+    const focus = { title: this.store.load() ? 'continue-save-button' : 'start-button', card: 'card-button', pause: 'resume-button', complete: 'again-button' };
     if (name === 'explore') (document.activeElement as HTMLElement | null)?.blur();
     else element(focus[name]).focus();
   }
@@ -167,6 +251,7 @@ class Game {
       this.sound.pickup();
       navigator.vibrate?.(120);
       this.openCard(found.id);
+      this.save();
     } else if (this.atReturnPoint) {
       this.returnTreasure();
     }
@@ -176,8 +261,10 @@ class Game {
     const id = this.state.returnOne(this.player);
     if (id === null) return;
     this.sound.returned();
+    this.save();
     this.hud.toast('국보 반환 완료', `${this.nameOf(id)} · 남은 국보 ${this.state.treasures.length - this.state.returned.length}점`);
     if (!this.state.complete) return;
+    this.updateHud(0); // 탐험이 멈추기 전에 마지막 개수를 반영한다.
     const seconds = Math.round(this.state.playSeconds);
     element('complete-time').textContent = `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
     this.screens.go('complete');
@@ -189,6 +276,23 @@ class Game {
     this.sound.click();
     this.level = 1;
     this.untilRefresh = 0;
+    this.save();
+  }
+
+  private takeHint(): void {
+    const target = this.state.locked;
+    if (this.screens.current !== 'explore' || !target || this.hints.take() === null) return;
+    this.sound.click();
+    this.hud.toast(`힌트 · ${signalName(target.signal)}`, this.hintText(target));
+    this.save();
+  }
+
+  /** 지금까지 연 힌트. 방향은 플레이어가 움직이면 달라진다. */
+  private hintText(target: PlacedTreasure): string {
+    const level = this.hints.levelOf(target.id);
+    const { x, z } = target.position;
+    const area = level >= 1 ? areaName(x, z) : '';
+    return level >= 2 ? `${area} · 여기서 ${directionName(this.player, target.position)}` : area;
   }
 
   private nameOf(id: string): string {
@@ -200,9 +304,10 @@ class Game {
     element('card-name').textContent = treasure.name;
     element('card-era').textContent = treasure.era;
     element('card-holder').textContent = treasure.holder;
-    element('card-place').textContent = spot.nearLandmark;
+    element('card-place').textContent = areaName(spot.x, spot.z);
     element('card-description').textContent = treasure.description;
     element('card-button').textContent = `가방에 넣기 (${this.state.bag.length} / ${BAG_CAPACITY})`;
+    this.updateHud(0);
     this.stage.openPreview(id);
     this.cardTime = 0;
     this.screens.go('card');
@@ -217,7 +322,14 @@ class Game {
       this.visited.add(l.id);
       this.hud.toast(`명소 발견 · ${l.name}`, l.description);
       this.sound.landmark();
+      this.save();
       break;
+    }
+    if (this.safeSpot.update(dt, this.player)) this.hud.toast('안전한 곳으로 돌아왔습니다', '갇힌 곳에서 꺼냈습니다');
+    const target = this.state.locked;
+    const distance = target ? distanceBetween(this.player, target.position) : 0;
+    if (this.hints.update(dt, target?.id ?? null, distance)) {
+      this.hud.toast('힌트를 볼 수 있습니다', '찾기 어려우면 힌트 보기를 눌러 주세요');
     }
     const { x, z } = this.player;
     const atEdge = x <= BOUNDS.minX || x >= BOUNDS.maxX || z <= BOUNDS.minZ || z >= BOUNDS.maxZ;
@@ -246,9 +358,12 @@ class Game {
     const goal = state.complete
       ? '모든 국보를 돌려주었습니다'
       : state.locked && !state.bagFull
-        ? `목표: ${signalName(state.locked.signal)}의 국보를 찾으세요`
+        ? this.hints.levelOf(state.locked.id) > 0
+          ? `${signalName(state.locked.signal)}: ${this.hintText(state.locked)}`
+          : `목표: ${signalName(state.locked.signal)}의 국보를 찾으세요`
         : '목표: 광화문 앞 반환소에 국보를 돌려주세요';
     this.hud.setPlace(near.d < 25 ? near.l.name : '서울 도심', goal);
+    this.hud.setHintOffer(this.hints.available);
     this.hud.setCounts(`${state.returned.length} / ${state.treasures.length}`, `${state.bag.length} / ${BAG_CAPACITY}`);
     if (state.reachable(player)) {
       this.hud.setPrompt(

@@ -1,8 +1,8 @@
 import type { MoveInput } from '../player/Player';
 
-export type Action = 'interact' | 'signal' | 'pause';
+export type Action = 'interact' | 'signal' | 'hint' | 'pause';
 
-const KEYS: Record<string, Action> = { KeyE: 'interact', KeyQ: 'signal', Escape: 'pause' };
+const KEYS: Record<string, Action> = { KeyE: 'interact', KeyQ: 'signal', KeyH: 'hint', Escape: 'pause' };
 const STICK_RADIUS = 56;
 const MOUSE_SPEED = 0.0024;
 const DRAG_SPEED = 0.0055;
